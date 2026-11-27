@@ -57,6 +57,43 @@ function px_serve_cache($bodyFile, $typeFile) {
     return true;
 }
 
+/**
+ * MIDPlay only reads a handful of fields from Wattpad's v5 comment rows. Sending just those
+ * keeps the payload around 2 KB instead of 13 KB, which matters on MIDP devices that choke
+ * on larger HTTP bodies. json_encode() escapes non-ASCII as \uXXXX, avoiding flaky UTF-8
+ * decoders on old phones.
+ */
+function px_compact_wattpad_comments($body) {
+    $data = json_decode($body, true);
+    if (!is_array($data) || !isset($data['comments']) || !is_array($data['comments'])) {
+        return $body;
+    }
+    $out = array('pagination' => array(), 'comments' => array());
+    if (isset($data['pagination']['after']['resourceId'])) {
+        $out['pagination']['after'] = array(
+            'namespace' => 'comments',
+            'resourceId' => (string)$data['pagination']['after']['resourceId'],
+        );
+    }
+    foreach ($data['comments'] as $comment) {
+        if (!is_array($comment)) { continue; }
+        $likes = 0;
+        if (isset($comment['sentiments'][':like:']['count'])) {
+            $likes = (int)$comment['sentiments'][':like:']['count'];
+        }
+        $out['comments'][] = array(
+            'user' => array('name' => (string)($comment['user']['name'] ?? '')),
+            'commentId' => array('resourceId' => (string)($comment['commentId']['resourceId'] ?? '')),
+            'text' => (string)($comment['text'] ?? ''),
+            'created' => (string)($comment['created'] ?? ''),
+            'replyCount' => (int)($comment['replyCount'] ?? 0),
+            'sentiments' => array(':like:' => array('count' => $likes)),
+        );
+    }
+    $encoded = json_encode($out, JSON_INVALID_UTF8_SUBSTITUTE);
+    return $encoded === false ? $body : $encoded;
+}
+
 function px_sweep_cache($dir, $maxAge) {
     if (!is_dir($dir)) { return; }
     // Cheap periodic cleanup so short-TTL entries do not accumulate forever.
@@ -120,6 +157,10 @@ if ($body === false || $error !== '') {
 }
 
 if ($code >= 200 && $code < 300) {
+    if (preg_match('#^https?://(?:www\.)?wattpad\.com/v5/comments/#i', $url)) {
+        $body = px_compact_wattpad_comments($body);
+    }
+    $contentType = 'application/json; charset=utf-8';
     if (!is_dir($cacheDir)) { @mkdir($cacheDir, 0777, true); }
     @file_put_contents($bodyFile, $body);
     @file_put_contents($typeFile, $contentType);
