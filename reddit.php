@@ -79,13 +79,22 @@ function rs_rate_limit() {
     @file_put_contents($file, json_encode($window));
 }
 
-function rs_cache_get($key) {
+/** Reads a cached payload. $maxAge > 0 allows serving stale data while an upstream is down. */
+function rs_cache_get($key, $maxAge = 0) {
     $file = sys_get_temp_dir() . '/redditcache/' . md5($key) . '.json';
-    if (is_file($file) && (time() - filemtime($file)) < RS_CACHE_TTL) {
+    if (is_file($file) && (time() - filemtime($file)) < ($maxAge > 0 ? $maxAge : RS_CACHE_TTL)) {
         $data = @file_get_contents($file);
         if ($data !== false) { return $data; }
     }
     return null;
+}
+
+/** Last known good result for a key, however old, so search never has to fail the client. */
+function rs_cache_get_stale($key) {
+    $raw = rs_cache_get($key, 86400);
+    if ($raw === null) { return null; }
+    $rows = json_decode($raw, true);
+    return is_array($rows) ? $rows : null;
 }
 
 function rs_cache_put($key, $data) {
@@ -243,6 +252,61 @@ function rs_rss_search_throttle_ok() {
     return $ok;
 }
 
+/**
+ * Reddit rate limits www.reddit.com per server IP, so the same public Atom feed is also read
+ * through rss2json (which fetches it from its own network). Its JSON items are mapped to the
+ * compact post rows used by rs_parse_rss_posts().
+ */
+function rs_rss_search_posts_via_json($query, $n, $after) {
+    $feed = 'https://www.reddit.com/search.rss?q=' . urlencode($query)
+          . '&limit=' . $n . '&sort=relevance&t=all';
+    if ($after !== '') { $feed .= '&after=' . rawurlencode($after); }
+    $url = 'https://api.rss2json.com/v1/api.json?rss_url=' . rawurlencode($feed);
+    $data = rs_fetch($url);
+    if ($data === null || !isset($data['status']) || $data['status'] !== 'ok'
+            || !isset($data['items']) || !is_array($data['items'])) { return null; }
+
+    $rows = array();
+    foreach ($data['items'] as $item) {
+        if (!is_array($item)) { continue; }
+        $eid = (string)($item['guid'] ?? '');
+        if (strpos($eid, 't3_') === 0) { $eid = substr($eid, 3); }
+        $link = (string)($item['link'] ?? '');
+        if ($eid === '' && preg_match('#/comments/([a-z0-9]+)#i', $link, $m)) { $eid = $m[1]; }
+        if ($eid === '') { continue; }
+        $author = (string)($item['author'] ?? '');
+        if (strpos($author, '/u/') === 0) { $author = substr($author, 3); }
+        $sub = '';
+        if (preg_match('#/r/([^/]+)/#i', $link, $m)) { $sub = $m[1]; }
+        $text = rs_html_text((string)($item['content'] ?? ''));
+        $text = preg_replace('/\s*submitted by\s+.*$/is', '', $text);
+        $created = strtotime((string)($item['pubDate'] ?? ''));
+        $thumb = (string)($item['thumbnail'] ?? '');
+        if ($thumb !== '' && strpos($thumb, 'http') !== 0) { $thumb = ''; }
+        $permalink = $link;
+        $at = strpos($link, 'reddit.com');
+        if ($at !== false) { $permalink = substr($link, $at + strlen('reddit.com')); }
+        $rows[] = array(
+            'id' => $eid,
+            'ti' => (string)($item['title'] ?? ''),
+            'au' => $author,
+            'sr' => $sub,
+            'ct' => $created === false ? time() : $created,
+            'sc' => 0,
+            'nc' => 0,
+            'tx' => rs_trim(trim($text), 6000),
+            'u'  => $link,
+            'ns' => 0,
+            'th' => $thumb,
+            'pl' => $permalink,
+            'fl' => '',
+            'sf' => trim($text) === '' ? 0 : 1,
+            'gi' => array(),
+        );
+    }
+    return $rows;
+}
+
 function rs_rss_search_posts($query, $n, $after) {
     $key = 'rss_posts:' . $query . ':' . $n . ':' . $after;
     $cached = rs_cache_get($key);
@@ -250,15 +314,25 @@ function rs_rss_search_posts($query, $n, $after) {
         $rows = json_decode($cached, true);
         return is_array($rows) ? $rows : null;
     }
-    if (!rs_rss_search_throttle_ok()) { return null; }
-    $url = 'https://www.reddit.com/search.rss?q=' . urlencode($query)
-         . '&limit=' . $n . '&sort=relevance&t=all';
-    if ($after !== '') { $url .= '&after=' . rawurlencode($after); }
-    $body = rs_fetch_text($url, 'application/atom+xml, application/xml, text/xml');
-    if ($body === null) { return null; }
-    $rows = rs_parse_rss_posts($body);
-    rs_cache_put($key, json_encode($rows));
-    return $rows;
+    if (rs_rss_search_throttle_ok()) {
+        $url = 'https://www.reddit.com/search.rss?q=' . urlencode($query)
+             . '&limit=' . $n . '&sort=relevance&t=all';
+        if ($after !== '') { $url .= '&after=' . rawurlencode($after); }
+        $body = rs_fetch_text($url, 'application/atom+xml, application/xml, text/xml');
+        if ($body !== null) {
+            $rows = rs_parse_rss_posts($body);
+            rs_cache_put($key, json_encode($rows));
+            return $rows;
+        }
+    }
+    // Direct RSS is commonly blocked (429) from hosting IPs. rss2json reads the
+    // same feed from its own network; keep the last good page if both fail.
+    $rows = rs_rss_search_posts_via_json($query, $n, $after);
+    if ($rows !== null) {
+        rs_cache_put($key, json_encode($rows));
+        return $rows;
+    }
+    return rs_cache_get_stale($key);
 }
 
 function rs_parse_rss_posts($body) {
@@ -610,7 +684,10 @@ case 'search': {
         }
         $items = rs_rss_search_posts($q, $n, $after);
         if ($items === null) {
-            rs_fail('Reddit search is rate limited right now. Try again in a minute.', 503);
+            // Upstreams are temporarily unavailable. Answer with an empty pending
+            // page instead of a 503 so the J2ME client never shows a hard error.
+            echo json_encode(array('ok' => 1, 'it' => array(), 'nx' => '', 'pd' => 1));
+            exit;
         }
         $nx = '';
         if (count($items) >= $n && count($items) > 0) {
