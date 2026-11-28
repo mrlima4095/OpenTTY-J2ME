@@ -49,6 +49,9 @@ const RS_CACHE_TTL = 300;   // seconds
 const RS_RATE_LIMIT = 90;   // requests per minute per client IP
 const RS_DEFAULT_N = 20;
 const RS_MAX_N = 50;
+// Arctic Shift rejects any "limit" above 100, so the wider "top" window must
+// stop here even when the client asks for fewer rows than this.
+const RS_MAX_LIMIT = 100;
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -775,7 +778,7 @@ case 'userposts': {
     $sort = rs_str('sort', 10);
     // "top" ranks a larger recent window by score; both sorts keep paging by
     // the oldest created_utc of the fetched window.
-    $limit = $sort === 'top' ? min($n * 3, 150) : $n;
+    $limit = $sort === 'top' ? min($n * 3, RS_MAX_LIMIT) : $n;
     $url = RS_BASE . '/api/posts/search?limit=' . $limit . '&sort=desc'
          . '&author=' . urlencode($u);
     if ($bm !== '') { $url .= '&before=' . (intval($bm) + 1); }
@@ -824,7 +827,7 @@ case 'comments': {
     $linkId = 't3_' . $id;
     // "top" ranks a larger window of the requested time slice by score; new/old
     // return the page in chronological order.
-    $limit = $sort === 'top' ? min($n * 3, 150) : $n;
+    $limit = $sort === 'top' ? min($n * 3, RS_MAX_LIMIT) : $n;
     $url = RS_BASE . '/api/comments/search?limit=' . $limit
          . '&link_id=' . urlencode($linkId)
          . '&sort=' . ($sort === 'old' ? 'asc' : 'desc');
