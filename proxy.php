@@ -159,8 +159,11 @@ if ($body === false || $error !== '') {
 if ($code >= 200 && $code < 300) {
     if (preg_match('#^https?://(?:www\.)?wattpad\.com/v5/comments/#i', $url)) {
         $body = px_compact_wattpad_comments($body);
+        // This payload is compacted into compact JSON for the J2ME client.
+        $contentType = 'application/json; charset=utf-8';
     }
-    $contentType = 'application/json; charset=utf-8';
+    // External links must keep their original content type so the device browser
+    // renders HTML instead of offering a JSON download.
     if (!is_dir($cacheDir)) { @mkdir($cacheDir, 0777, true); }
     @file_put_contents($bodyFile, $body);
     @file_put_contents($typeFile, $contentType);
