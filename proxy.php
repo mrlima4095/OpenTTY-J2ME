@@ -6,6 +6,10 @@
  * transient upstream failures and always sends Content-Length. The last point
  * matters on old MIDP stacks: a chunked response can be read only partially,
  * which makes JSON endpoints (notably Wattpad's v5 comments) look corrupted.
+ *
+ * HTML/CSS pages are rewritten so relative links and redirects ("/foo", "../foo",
+ * "//host/foo") keep pointing at the proxied site instead of resolving against
+ * this proxy's host. JSON, images and other binary payloads are left untouched.
  */
 
 /** Query strings may arrive as ?url=<encoded> or as ?<absolute URL>. */
@@ -21,8 +25,20 @@ if (!preg_match('#^https?://#i', $url)) {
     $url = 'https://' . $url;
 }
 
+/** Absolute URL of this script, used as the destination of every rewritten link. */
+function px_proxy_base() {
+    $https = (!empty($_SERVER['HTTPS']) && strtolower((string)$_SERVER['HTTPS']) !== 'off')
+        || (isset($_SERVER['HTTP_X_FORWARDED_PROTO'])
+            && strtolower((string)$_SERVER['HTTP_X_FORWARDED_PROTO']) === 'https');
+    $host = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : 'opentty.fun';
+    $path = isset($_SERVER['SCRIPT_NAME']) ? $_SERVER['SCRIPT_NAME'] : '/proxy.php';
+    return ($https ? 'https' : 'http') . '://' . $host . $path . '?url=';
+}
+
+$proxyBase = px_proxy_base();
 $cacheDir = sys_get_temp_dir() . '/midplayproxycache';
-$cacheKey = md5($url);
+// Rewritten HTML embeds the proxy host, so it must not be shared between hosts.
+$cacheKey = md5($proxyBase . '|' . $url);
 $bodyFile = $cacheDir . '/' . $cacheKey . '.body';
 $typeFile = $cacheDir . '/' . $cacheKey . '.type';
 $CACHE_TTL = 120;
@@ -45,6 +61,15 @@ function px_emit($body, $contentType, $code) {
     header('Connection: close');
     http_response_code($code);
     echo $body;
+    exit;
+}
+
+/** Sends an upstream redirect back through this proxy instead of the real host. */
+function px_redirect($location, $code) {
+    header('Location: ' . $location, true, $code);
+    header('Content-Type: text/plain; charset=utf-8');
+    header('Content-Length: 0');
+    header('Connection: close');
     exit;
 }
 
@@ -109,6 +134,160 @@ function px_sweep_cache($dir, $maxAge) {
     closedir($handle);
 }
 
+/**
+ * Resolves a relative reference against the final URL of the proxied page.
+ * Fragments, empty values and non-http schemes are left alone.
+ */
+function px_resolve_url($base, $ref) {
+    $ref = trim((string)$ref);
+    $ref = str_replace('\\/', '/', $ref);
+    if ($ref === '' || $ref[0] === '#') { return null; }
+    if (preg_match('#^[a-z][a-z0-9+.-]*:#i', $ref)) {
+        return preg_match('#^https?://#i', $ref) ? $ref : null;
+    }
+    $parts = parse_url($base);
+    if (!is_array($parts)) { return null; }
+    $scheme = isset($parts['scheme']) ? $parts['scheme'] : 'https';
+    $host = isset($parts['host']) ? $parts['host'] : '';
+    $port = isset($parts['port']) ? ':' . $parts['port'] : '';
+    $origin = $scheme . '://' . $host . $port;
+    if (strpos($ref, '//') === 0) { return $scheme . ':' . $ref; }
+    if ($ref[0] === '/') { return $origin . $ref; }
+    $path = isset($parts['path']) ? $parts['path'] : '/';
+    if ($ref[0] === '?') { return $origin . $path . $ref; }
+    $dir = substr($path, 0, strrpos($path, '/') + 1);
+    $segments = array();
+    foreach (explode('/', $dir . $ref) as $segment) {
+        if ($segment === '' || $segment === '.') { continue; }
+        if ($segment === '..') { array_pop($segments); continue; }
+        $segments[] = $segment;
+    }
+    return $origin . '/' . implode('/', $segments);
+}
+
+/** JS string literals often escape "/" as "\\/"; normalise before resolving. */
+function px_js_unescape($value) {
+    return str_replace(array('\\/', '\\\\'), array('/', '\\'), (string)$value);
+}
+
+function px_proxify($target, $proxyBase) {
+    if ($proxyBase === '') { return $target; }
+    if (strpos($target, $proxyBase) === 0) { return $target; }
+    // Same proxy under a different http/https scheme must not be wrapped twice.
+    $targetParts = parse_url($target);
+    $baseParts = parse_url($proxyBase);
+    if (is_array($targetParts) && is_array($baseParts)
+        && isset($targetParts['host'], $baseParts['host'], $targetParts['path'], $baseParts['path'])
+        && strtolower($targetParts['host']) === strtolower($baseParts['host'])
+        && $targetParts['path'] === $baseParts['path']
+        && isset($targetParts['query']) && strpos($targetParts['query'], 'url=') === 0) {
+        return $target;
+    }
+    return $proxyBase . rawurlencode($target);
+}
+
+/** Rewrites links, CSS urls and JS redirects so "/" means the proxied site's root. */
+function px_rewrite_document($body, $base, $proxyBase) {
+    $body = preg_replace_callback(
+        '#\b(srcset|data-srcset)\s*=\s*(["\'])(.*?)\2#is',
+        function ($m) use ($base, $proxyBase) {
+            $candidates = explode(',', $m[3]);
+            foreach ($candidates as $i => $candidate) {
+                if (!preg_match('#^(\s*)([^\s,]+)(\s*.*)$#s', $candidate, $part)) { continue; }
+                $target = px_resolve_url($base, html_entity_decode($part[2], ENT_QUOTES, 'UTF-8'));
+                if ($target === null) { continue; }
+                $candidates[$i] = $part[1] . px_proxify($target, $proxyBase) . $part[3];
+            }
+            return $m[1] . '=' . $m[2] . implode(',', $candidates) . $m[2];
+        },
+        $body
+    );
+    $attrs = 'href|src|action|formaction|poster|background|data-src|data-href|data-url';
+    $body = preg_replace_callback(
+        '#\b(' . $attrs . ')\s*=\s*("|\')([^"\']*)\2#i',
+        function ($m) use ($base, $proxyBase) {
+            $target = px_resolve_url(
+                $base,
+                px_js_unescape(html_entity_decode($m[3], ENT_QUOTES, 'UTF-8'))
+            );
+            if ($target === null) { return $m[0]; }
+            return $m[1] . '=' . $m[2] . px_proxify($target, $proxyBase) . $m[2];
+        },
+        $body
+    );
+    $body = preg_replace_callback(
+        '#\b(' . $attrs . ')\s*=\s*([^\s"\'<>]+)#i',
+        function ($m) use ($base, $proxyBase) {
+            $target = px_resolve_url(
+                $base,
+                px_js_unescape(html_entity_decode($m[2], ENT_QUOTES, 'UTF-8'))
+            );
+            if ($target === null) { return $m[0]; }
+            return $m[1] . '=' . px_proxify($target, $proxyBase);
+        },
+        $body
+    );
+    $body = preg_replace_callback(
+        '#\burl\s*\(\s*(["\']?)([^)\'"]+)\1\s*\)#i',
+        function ($m) use ($base, $proxyBase) {
+            $target = px_resolve_url($base, trim($m[2]));
+            if ($target === null) { return $m[0]; }
+            return 'url(' . $m[1] . px_proxify($target, $proxyBase) . $m[1] . ')';
+        },
+        $body
+    );
+    $body = preg_replace_callback(
+        '#(<meta[^>]+content\s*=\s*["\'])([^"\']*)(["\'])#i',
+        function ($m) use ($base, $proxyBase) {
+            if (!preg_match('#\burl\s*=\s*([^;\s]+)#i', $m[2], $found)) { return $m[0]; }
+            $raw = trim($found[1], " \t\n\r\0\x0B\"'");
+            $target = px_resolve_url($base, $raw);
+            if ($target === null) { return $m[0]; }
+            $value = str_replace($found[1], px_proxify($target, $proxyBase), $m[2]);
+            return $m[1] . $value . $m[3];
+        },
+        $body
+    );
+    $body = preg_replace_callback(
+        '#(\b(?:window\s*\.\s*location|document\s*\.\s*location|(?:self|top|parent)\s*\.\s*location|location)(?:\s*\.\s*href)?\s*(?:=|\.\s*(?:assign|replace)\s*\()\s*)(["\'])([^"\']+)\2#i',
+        function ($m) use ($base, $proxyBase) {
+            $target = px_resolve_url($base, px_js_unescape($m[3]));
+            if ($target === null) { return $m[0]; }
+            return $m[1] . $m[2] . px_proxify($target, $proxyBase) . $m[2];
+        },
+        $body
+    );
+    // Scripts often fetch relative API paths; send those through the proxy too.
+    $body = preg_replace_callback(
+        '#(\bfetch\s*\(\s*)(["\'])([^"\']+)\2#i',
+        function ($m) use ($base, $proxyBase) {
+            $target = px_resolve_url($base, px_js_unescape($m[3]));
+            if ($target === null) { return $m[0]; }
+            return $m[1] . $m[2] . px_proxify($target, $proxyBase) . $m[2];
+        },
+        $body
+    );
+    $body = preg_replace_callback(
+        '#(\b(?:open|get|post|put|delete|patch)\s*\(\s*(?:["\'][^"\']*["\']\s*,\s*)?)(["\'])([^"\']+)\2#i',
+        function ($m) use ($base, $proxyBase) {
+            $target = px_resolve_url($base, px_js_unescape($m[3]));
+            if ($target === null) { return $m[0]; }
+            return $m[1] . $m[2] . px_proxify($target, $proxyBase) . $m[2];
+        },
+        $body
+    );
+    $body = preg_replace_callback(
+        '#(\burl\s*:\s*)(["\'])([^"\']+)\2#i',
+        function ($m) use ($base, $proxyBase) {
+            $target = px_resolve_url($base, px_js_unescape($m[3]));
+            if ($target === null) { return $m[0]; }
+            return $m[1] . $m[2] . px_proxify($target, $proxyBase) . $m[2];
+        },
+        $body
+    );
+    return $body;
+}
+
 if (is_file($bodyFile) && (time() - filemtime($bodyFile)) < $CACHE_TTL) {
     px_serve_cache($bodyFile, $typeFile);
 }
@@ -124,26 +303,42 @@ if (preg_match('#^https?://(?:www\.)?wattpad\.com/#i', $url)) {
         . ' (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
 }
 
+$accept = preg_match('#^https?://(?:www\.)?wattpad\.com/v5/#i', $url)
+    ? 'application/json, text/plain, */*'
+    : 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7';
+
+$redirectLocation = '';
 $ch = curl_init();
 curl_setopt($ch, CURLOPT_URL, $url);
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 curl_setopt($ch, CURLOPT_FOLLOWLOCATION, true);
+curl_setopt($ch, CURLOPT_MAXREDIRS, 10);
 curl_setopt($ch, CURLOPT_TIMEOUT, 20);
 curl_setopt($ch, CURLOPT_CONNECTTIMEOUT, 10);
 curl_setopt($ch, CURLOPT_USERAGENT, $userAgent);
 curl_setopt($ch, CURLOPT_HTTPHEADER, array(
-    'Accept: application/json, text/plain, */*',
+    'Accept: ' . $accept,
     'Accept-Language: en-US,en;q=0.9',
 ));
+curl_setopt($ch, CURLOPT_HEADERFUNCTION, function ($ch, $headerLine) use (&$redirectLocation) {
+    $length = strlen($headerLine);
+    if (preg_match('#^Location:\s*([^\r\n]+)#i', $headerLine, $match)) {
+        $redirectLocation = trim($match[1]);
+    }
+    return $length;
+});
 
 $body = false;
 $code = 0;
 $contentType = '';
 $error = '';
+$finalUrl = $url;
 for ($attempt = 0; $attempt < 3; $attempt++) {
     $body = curl_exec($ch);
     $code = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
     $contentType = (string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE);
+    $effective = (string)curl_getinfo($ch, CURLINFO_EFFECTIVE_URL);
+    if ($effective !== '') { $finalUrl = $effective; }
     $error = curl_error($ch);
     if ($error === '' && $code < 500 && $code !== 429) { break; }
     if ($attempt < 2) { usleep(300000); }
@@ -156,11 +351,27 @@ if ($body === false || $error !== '') {
     px_fail('Upstream error: ' . $error, 502);
 }
 
+if ($code >= 300 && $code < 400 && $redirectLocation !== '') {
+    // curl normally follows redirects; this covers capped/failed chains too.
+    $base = $finalUrl === '' ? $url : $finalUrl;
+    $target = px_resolve_url($base, px_js_unescape($redirectLocation));
+    if ($target !== null) { px_redirect(px_proxify($target, $proxyBase), $code); }
+}
+
+if ($contentType === '' && is_string($body)
+    && preg_match('#^\s*(?:<!doctype\s+html|<html)#i', $body)) {
+    $contentType = 'text/html; charset=utf-8';
+}
+
 if ($code >= 200 && $code < 300) {
     if (preg_match('#^https?://(?:www\.)?wattpad\.com/v5/comments/#i', $url)) {
         $body = px_compact_wattpad_comments($body);
         // This payload is compacted into compact JSON for the J2ME client.
         $contentType = 'application/json; charset=utf-8';
+    } elseif (preg_match('#^(?:text/html|application/xhtml\+xml|text/css)#i', $contentType)) {
+        // Resolve every relative URL against the page that actually responded,
+        // otherwise "/" would point to this proxy's host instead of the site.
+        $body = px_rewrite_document($body, $finalUrl, $proxyBase);
     }
     // External links must keep their original content type so the device browser
     // renders HTML instead of offering a JSON download.
