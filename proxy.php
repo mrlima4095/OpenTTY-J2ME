@@ -17,47 +17,84 @@
  * Query strings may arrive as ?url=<encoded> or as ?<absolute URL>.
  * GET forms append their own fields after our url= parameter; those fields must
  * be forwarded to the real site instead of being swallowed as part of its URL.
- * Pages with action="" replace the whole query on submit, so the target is then
- * recovered from the proxy Referer.
+ * Pages with action="" replace the whole query, and some browsers send only the
+ * origin as Referer, so rewritten forms also carry a __px_url hidden field.
  */
 function px_target_from_query($query) {
     if ($query === null || $query === false || $query === '') { return ''; }
     if (preg_match('/(?:^|&)url=([^&]*)/', $query, $match)) {
         return rawurldecode($match[1]);
     }
+    if (preg_match('/(?:^|&)__px_url=([^&]*)/', $query, $match)) {
+        return rawurldecode($match[1]);
+    }
     if (preg_match('#^https?://#i', $query)) { return $query; }
     return '';
 }
 
-function px_extra_query_pairs($query, $skipUrl) {
+function px_extra_query_pairs($query, $skipTarget) {
     $pairs = array();
     foreach (explode('&', (string)$query) as $pair) {
-        if ($pair === '' || ($skipUrl && strpos($pair, 'url=') === 0)) { continue; }
+        if ($pair === '' || ($skipTarget && preg_match('#^(?:url|__px_url)=#', $pair))) { continue; }
         $pairs[] = $pair;
     }
     return $pairs;
 }
 
 $queryString = isset($_SERVER['QUERY_STRING']) ? $_SERVER['QUERY_STRING'] : '';
+$method = isset($_SERVER['REQUEST_METHOD']) ? strtoupper((string)$_SERVER['REQUEST_METHOD']) : 'GET';
+if ($method === '') { $method = 'GET'; }
+$clientContentType = isset($_SERVER['CONTENT_TYPE']) ? (string)$_SERVER['CONTENT_TYPE'] : '';
+$requestBody = '';
+if ($method !== 'GET' && $method !== 'HEAD') {
+    $rawBody = @file_get_contents('php://input');
+    $requestBody = $rawBody === false ? '' : $rawBody;
+}
+
 $url = px_target_from_query($queryString);
 $extraQuery = array();
-if (preg_match('/(?:^|&)url=/', $queryString)) {
+if (preg_match('/(?:^|&)(?:url|__px_url)=/', $queryString)) {
     $extraQuery = px_extra_query_pairs($queryString, true);
 } elseif ($url !== '' && preg_match('#^https?://#i', $queryString)) {
     // Legacy raw ?https://host/path form has no separate fields.
     $extraQuery = array();
 } else {
-    // action="" (or a missing action) submits to the current proxy URL and
-    // replaces its query string; the referer still holds the real target.
-    $referer = isset($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : '';
-    $refParts = $referer === '' ? false : parse_url($referer);
-    $selfHost = isset($_SERVER['HTTP_HOST']) ? strtolower((string)$_SERVER['HTTP_HOST']) : '';
-    $sameHost = is_array($refParts)
-        && (!isset($refParts['host']) || strtolower((string)$refParts['host']) === $selfHost);
-    if ($sameHost && isset($refParts['query'])) {
-        $refTarget = px_target_from_query($refParts['query']);
-        if ($refTarget !== '') {
-            $url = $refTarget;
+    // POST submissions keep the hidden target in the body, not the query.
+    if ($url === '' && $requestBody !== '') {
+        if (stripos($clientContentType, 'application/x-www-form-urlencoded') !== false) {
+            parse_str($requestBody, $postFields);
+            if (isset($postFields['__px_url'])) {
+                $url = (string)$postFields['__px_url'];
+                $extraQuery = px_extra_query_pairs($queryString, true);
+                // The hidden field is proxy bookkeeping, not a site form field.
+                $stripped = preg_replace('/(?:^|&)__px_url=[^&]*/', '', $requestBody);
+                $requestBody = trim((string)$stripped, '&');
+            }
+        } elseif (preg_match('~name=["\']__px_url["\'][\s\S]{0,500}?\r?\n\r?\n([^\r\n]*)~i', $requestBody, $match)) {
+            $url = trim($match[1]);
+            $extraQuery = px_extra_query_pairs($queryString, true);
+        }
+    }
+    // Last resort: the referer of the previous proxied page.
+    if ($url === '') {
+        $referer = isset($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : '';
+        $refParts = $referer === '' ? false : parse_url($referer);
+        $selfHost = isset($_SERVER['HTTP_HOST']) ? strtolower((string)$_SERVER['HTTP_HOST']) : '';
+        $sameHost = is_array($refParts)
+            && (!isset($refParts['host']) || strtolower((string)$refParts['host']) === $selfHost);
+        if ($sameHost && isset($refParts['query'])) {
+            $refTarget = px_target_from_query($refParts['query']);
+            if ($refTarget !== '') {
+                $url = $refTarget;
+                $extraQuery = px_extra_query_pairs($queryString, true);
+            }
+        }
+        // Pages cached before the hidden field was added still submit Google's
+        // parameters with only the origin as Referer. Recognise that shape.
+        if ($url === ''
+            && preg_match('/(?:^|&)(?:q|btnG|btnI)=/', $queryString)
+            && preg_match('/(?:^|&)(?:sca_esv|sxsrf|ei|iflsig|source)=/', $queryString)) {
+            $url = 'https://www.google.com/search';
             $extraQuery = px_extra_query_pairs($queryString, true);
         }
     }
@@ -82,9 +119,6 @@ if (count($extraQuery) > 0
 if (count($extraQuery) > 0) {
     $url .= (strpos($url, '?') === false ? '?' : '&') . implode('&', $extraQuery);
 }
-
-$method = isset($_SERVER['REQUEST_METHOD']) ? strtoupper((string)$_SERVER['REQUEST_METHOD']) : 'GET';
-if ($method === '') { $method = 'GET'; }
 
 /** Absolute URL of this script, used as the destination of every rewritten link. */
 function px_proxy_base() {
@@ -262,9 +296,10 @@ function px_proxify($target, $proxyBase) {
 function px_rewrite_document($body, $base, $proxyBase) {
     $selfAction = px_proxify($base, $proxyBase);
     // action="" submits to the current document URL and drops our ?url= target.
+    // A hidden field keeps the target even when the browser strips the Referer.
     $body = preg_replace_callback(
         '#<form\b([^>]*)>#i',
-        function ($m) use ($selfAction) {
+        function ($m) use ($selfAction, $base) {
             $attrs = $m[1];
             if (preg_match('~\baction\s*=\s*(["\'])(?:|#)\1~i', $attrs)) {
                 $attrs = preg_replace_callback(
@@ -277,7 +312,12 @@ function px_rewrite_document($body, $base, $proxyBase) {
             } elseif (!preg_match('#\baction\s*=#i', $attrs)) {
                 $attrs = ' action="' . $selfAction . '"' . $attrs;
             }
-            return '<form' . $attrs . '>';
+            $hidden = '';
+            if (stripos($attrs, '__px_url') === false) {
+                $hidden = '<input type="hidden" name="__px_url" value="'
+                    . htmlspecialchars($base, ENT_QUOTES, 'UTF-8') . '">';
+            }
+            return '<form' . $attrs . '>' . $hidden;
         },
         $body
     );
@@ -411,18 +451,12 @@ $accept = preg_match('#^https?://(?:www\.)?wattpad\.com/v5/#i', $url)
     ? 'application/json, text/plain, */*'
     : 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7';
 
-$requestBody = '';
-if ($method !== 'GET' && $method !== 'HEAD') {
-    $rawBody = @file_get_contents('php://input');
-    $requestBody = $rawBody === false ? '' : $rawBody;
-}
 $forwardHeaders = array(
     'Accept: ' . $accept,
     'Accept-Language: en-US,en;q=0.9',
 );
-if ($method !== 'GET' && $method !== 'HEAD'
-    && isset($_SERVER['CONTENT_TYPE']) && $_SERVER['CONTENT_TYPE'] !== '') {
-    $forwardHeaders[] = 'Content-Type: ' . $_SERVER['CONTENT_TYPE'];
+if ($method !== 'GET' && $method !== 'HEAD' && $clientContentType !== '') {
+    $forwardHeaders[] = 'Content-Type: ' . $clientContentType;
 }
 
 $redirectLocation = '';
