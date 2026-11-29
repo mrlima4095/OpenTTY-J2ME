@@ -114,7 +114,8 @@ if (!preg_match('#^https?://#i', $url)) {
 if (count($extraQuery) > 0
     && preg_match('#^https?://(?:www\.)?google\.[a-z.]+/?$#i', $url)
     && preg_match('/(?:^|&)q=/', implode('&', $extraQuery))) {
-    $url = preg_replace('#/?$#', '/search', $url);
+    // rtrim avoids a second empty match at end-of-string from "/?$".
+    $url = rtrim($url, '/') . '/search';
 }
 if (count($extraQuery) > 0) {
     $url .= (strpos($url, '?') === false ? '?' : '&') . implode('&', $extraQuery);
