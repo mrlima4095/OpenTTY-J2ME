@@ -17,22 +17,67 @@
  * Query strings may arrive as ?url=<encoded> or as ?<absolute URL>.
  * GET forms append their own fields after our url= parameter; those fields must
  * be forwarded to the real site instead of being swallowed as part of its URL.
+ * Pages with action="" replace the whole query on submit, so the target is then
+ * recovered from the proxy Referer.
  */
+function px_target_from_query($query) {
+    if ($query === null || $query === false || $query === '') { return ''; }
+    if (preg_match('/(?:^|&)url=([^&]*)/', $query, $match)) {
+        return rawurldecode($match[1]);
+    }
+    if (preg_match('#^https?://#i', $query)) { return $query; }
+    return '';
+}
+
+function px_extra_query_pairs($query, $skipUrl) {
+    $pairs = array();
+    foreach (explode('&', (string)$query) as $pair) {
+        if ($pair === '' || ($skipUrl && strpos($pair, 'url=') === 0)) { continue; }
+        $pairs[] = $pair;
+    }
+    return $pairs;
+}
+
 $queryString = isset($_SERVER['QUERY_STRING']) ? $_SERVER['QUERY_STRING'] : '';
+$url = px_target_from_query($queryString);
 $extraQuery = array();
-$url = $queryString;
-if (preg_match('/(?:^|&)url=([^&]*)/', $queryString, $match)) {
-    $url = rawurldecode($match[1]);
-    foreach (explode('&', $queryString) as $pair) {
-        if ($pair === '' || strpos($pair, 'url=') === 0) { continue; }
-        $extraQuery[] = $pair;
+if (preg_match('/(?:^|&)url=/', $queryString)) {
+    $extraQuery = px_extra_query_pairs($queryString, true);
+} elseif ($url !== '' && preg_match('#^https?://#i', $queryString)) {
+    // Legacy raw ?https://host/path form has no separate fields.
+    $extraQuery = array();
+} else {
+    // action="" (or a missing action) submits to the current proxy URL and
+    // replaces its query string; the referer still holds the real target.
+    $referer = isset($_SERVER['HTTP_REFERER']) ? $_SERVER['HTTP_REFERER'] : '';
+    $refParts = $referer === '' ? false : parse_url($referer);
+    $selfHost = isset($_SERVER['HTTP_HOST']) ? strtolower((string)$_SERVER['HTTP_HOST']) : '';
+    $sameHost = is_array($refParts)
+        && (!isset($refParts['host']) || strtolower((string)$refParts['host']) === $selfHost);
+    if ($sameHost && isset($refParts['query'])) {
+        $refTarget = px_target_from_query($refParts['query']);
+        if ($refTarget !== '') {
+            $url = $refTarget;
+            $extraQuery = px_extra_query_pairs($queryString, true);
+        }
     }
 }
 if ($url === '' || $url === false) {
     px_fail('No URL provided', 400);
 }
 if (!preg_match('#^https?://#i', $url)) {
-    $url = 'https://' . $url;
+    // Only bare host names are safe to prefix; never turn "q=foo" into a host.
+    if (preg_match('#^[A-Za-z0-9.-]+(?::\d+)?(?:/|$)#', $url)) {
+        $url = 'https://' . $url;
+    } else {
+        px_fail('No URL provided', 400);
+    }
+}
+// Old proxied Google homepages used action="" and submit q= to the bare host.
+if (count($extraQuery) > 0
+    && preg_match('#^https?://(?:www\.)?google\.[a-z.]+/?$#i', $url)
+    && preg_match('/(?:^|&)q=/', implode('&', $extraQuery))) {
+    $url = preg_replace('#/?$#', '/search', $url);
 }
 if (count($extraQuery) > 0) {
     $url .= (strpos($url, '?') === false ? '?' : '&') . implode('&', $extraQuery);
@@ -215,6 +260,27 @@ function px_proxify($target, $proxyBase) {
 
 /** Rewrites links, CSS urls and JS redirects so "/" means the proxied site's root. */
 function px_rewrite_document($body, $base, $proxyBase) {
+    $selfAction = px_proxify($base, $proxyBase);
+    // action="" submits to the current document URL and drops our ?url= target.
+    $body = preg_replace_callback(
+        '#<form\b([^>]*)>#i',
+        function ($m) use ($selfAction) {
+            $attrs = $m[1];
+            if (preg_match('~\baction\s*=\s*(["\'])(?:|#)\1~i', $attrs)) {
+                $attrs = preg_replace_callback(
+                    '~(\baction\s*=\s*)(["\'])(?:|#)\2~i',
+                    function ($a) use ($selfAction) {
+                        return $a[1] . $a[2] . $selfAction . $a[2];
+                    },
+                    $attrs
+                );
+            } elseif (!preg_match('#\baction\s*=#i', $attrs)) {
+                $attrs = ' action="' . $selfAction . '"' . $attrs;
+            }
+            return '<form' . $attrs . '>';
+        },
+        $body
+    );
     $body = preg_replace_callback(
         '#\b(srcset|data-srcset)\s*=\s*(["\'])(.*?)\2#is',
         function ($m) use ($base, $proxyBase) {
