@@ -6,8 +6,7 @@ RUN apk add --no-cache \
     py3-pip \
     supervisor \
     git \
-    curl \
-    ffmpeg
+    curl
 
 # GD powers s60img (thumbnail resize + sprite sheets).
 RUN apk add --no-cache freetype libjpeg-turbo libpng \
