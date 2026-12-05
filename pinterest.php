@@ -753,7 +753,8 @@ case 'myboards': {
     $rr = pin_api('BoardsFeedResource', 'www/[username].js', $options);
     $items = array();
     foreach (($rr['data'] ?? array()) as $b) {
-        if (($b['type'] ?? '') === 'board') { $items[] = pin_compact_board($b); }
+        $type = (string)($b['type'] ?? '');
+        if ($type === '' || $type === 'board') { $items[] = pin_compact_board($b); }
     }
     pin_emit('boards', $items, $rr['bookmark'] ?? '', array('u' => array('us' => $u)));
     break;
