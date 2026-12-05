@@ -928,7 +928,11 @@ case 'home': {
     foreach (($rr['data'] ?? array()) as $p) {
         if (is_array($p)) { $items[] = pin_compact_pin($p); }
     }
-    pin_emit('pins', $items, $rr['bookmark'] ?? '');
+    // Include the account name so the client can tell an empty feed apart from
+    // an expired session without another round trip.
+    pin_emit('pins', $items, $rr['bookmark'] ?? '', array(
+        'u' => array('us' => pin_logged_user()),
+    ));
     break;
 }
 
