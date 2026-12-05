@@ -45,6 +45,13 @@
  * The "home" op uses the same internal resources as userpins but filtered
  * to the authenticated user's feed.
  *
+ * Logged-in board management (all require ?t=...):
+ *   - myboards      → the account's own boards (save picker / board manager)
+ *   - boardsave     → repin a pin into a board (board_id + pin_id)
+ *   - boardcreate   → create a real board (name + optional description/privacy)
+ *   - boardedit     → rename/update a real board (board_id + name/description/privacy)
+ *   - boarddelete   → delete a real board (board_id)
+ *
  * Image serving still goes straight from i.pinimg.com; the client fetches
  * them through the generic proxy.php. Nothing is relayed through this server.
  */
@@ -276,6 +283,70 @@ function pin_resource_post($resource, $options, $cookies, $source_url = '/login/
 }
 
 /**
+ * Calls /resource/<Resource>/<action>/ for logged-in mutations (save pin,
+ * create/edit/delete board). Pinterest expects the same form encoding used by
+ * its web app: source_url + data=(options,context) + a cache-busting "_".
+ */
+function pin_resource_action($resource, $action, $options, $cookies, $source_url = '/', $handler = 'www/[username].js') {
+    $data = json_encode(array('options' => $options, 'context' => array()), JSON_UNESCAPED_SLASHES);
+    $form = array(
+        'source_url' => $source_url,
+        'data' => $data,
+        '_' => (string)round(microtime(true) * 1000),
+    );
+    $headers = array(
+        'Content-Type: application/x-www-form-urlencoded',
+        'Accept: application/json, text/javascript, */*; q=0.01',
+        'X-CSRFToken: ' . ($cookies['csrftoken'] ?? ''),
+        'X-Requested-With: XMLHttpRequest',
+        'X-Pinterest-AppState: active',
+        'X-Pinterest-PWS-Handler: ' . $handler,
+        'X-Pinterest-Source-Url: ' . $source_url,
+        'X-APP-VERSION: ' . PIN_APP_VERSION,
+        'Origin: https://www.pinterest.com',
+        'Referer: https://www.pinterest.com' . ($source_url === '/' ? '/' : $source_url),
+    );
+    return pin_http_request(
+        'https://www.pinterest.com/resource/' . $resource . '/' . $action . '/',
+        'POST', $cookies, $headers, http_build_query($form)
+    );
+}
+
+/** Reads a parameter from GET, POST or a raw (urlencoded or JSON) body. */
+function pin_param($name, $default = '') {
+    if (isset($_GET[$name])) { return $_GET[$name]; }
+    if (isset($_POST[$name])) { return $_POST[$name]; }
+    if (!isset($GLOBALS['pin_raw_body'])) {
+        $raw = array();
+        $body = (string)@file_get_contents('php://input');
+        if ($body !== '') {
+            $json = json_decode($body, true);
+            if (is_array($json)) { $raw = $json; }
+            else { parse_str($body, $raw); }
+        }
+        $GLOBALS['pin_raw_body'] = $raw;
+    }
+    return array_key_exists($name, $GLOBALS['pin_raw_body'])
+        ? $GLOBALS['pin_raw_body'][$name] : $default;
+}
+
+/** Aborts with a friendly error unless a Pinterest session is active. */
+function pin_require_login() {
+    if (pin_logged_user() === '') { pin_fail('entre na sua conta do Pinterest primeiro'); }
+}
+
+/** Persists refreshed cookies after a mutating request so the session survives. */
+function pin_state_merge_cookies($cookies) {
+    if (!is_array($cookies) || empty($cookies)) { return; }
+    $state = pin_state_load();
+    if (!is_array($state)) { $state = array(); }
+    $old = (isset($state['cookies']) && is_array($state['cookies'])) ? $state['cookies'] : array();
+    $state['cookies'] = array_merge($old, $cookies);
+    $state['at'] = time();
+    pin_state_save($state);
+}
+
+/**
  * Translates Pinterest's internal error codes into short Portuguese messages.
  * Code 3051 + HTTP 429 is Pinterest's anti-bot/rate-limit response; it is not
  * a wrong password, so telling the user to check their credentials would only
@@ -490,7 +561,8 @@ if ($n > 25) { $n = 25; }
 $bm = isset($_GET['bm']) ? (string)$_GET['bm'] : '';
 $cache_key = $_SERVER['QUERY_STRING'] ?? $op;
 
-$no_cache = in_array($op, array('login', 'logout', 'me', 'home', 'qrstart', 'qrpoll', 'qr', 'related'), true) || pin_logged_user() !== '';
+$no_cache = in_array($op, array('login', 'logout', 'me', 'home', 'qrstart', 'qrpoll', 'qr', 'related',
+    'myboards', 'boardsave', 'boardcreate', 'boardedit', 'boarddelete'), true) || pin_logged_user() !== '';
 $cached = $no_cache ? null : pin_cache_get($cache_key);
 if ($cached !== null) { echo $cached; exit; }
 
@@ -657,6 +729,128 @@ case 'related': {
         }
     }
     pin_emit('pins', $items, '');
+    break;
+}
+
+case 'myboards': {
+    // Real boards owned by the logged-in account. Same payload as userboards,
+    // but resolved from the session instead of an explicit username, so the
+    // save picker can offer the account's own boards.
+    pin_require_login();
+    $u = pin_logged_user();
+    $options = array(
+        'username' => $u, 'field_set_key' => 'profile_grid_item',
+        'filter_stories' => false, 'sort' => 'last_pinned_to', 'page_size' => $n,
+    );
+    if ($bm !== '') { $options['bookmarks'] = array($bm); }
+    $rr = pin_api('BoardsFeedResource', 'www/[username].js', $options);
+    $items = array();
+    foreach (($rr['data'] ?? array()) as $b) {
+        if (($b['type'] ?? '') === 'board') { $items[] = pin_compact_board($b); }
+    }
+    pin_emit('boards', $items, $rr['bookmark'] ?? '', array('u' => array('us' => $u)));
+    break;
+}
+
+case 'boardsave': {
+    // Save (repin) an existing pin into one of the account's boards.
+    pin_require_login();
+    $bid = preg_replace('/[^0-9]/', '', (string)pin_param('board_id'));
+    $pid = preg_replace('/[^0-9]/', '', (string)pin_param('pin_id'));
+    if ($bid === '' || $pid === '') { pin_fail('missing board_id/pin_id'); }
+    $cookies = pin_state_cookies();
+    $res = pin_resource_action(
+        'RepinResource', 'create',
+        array('board_id' => $bid, 'pin_id' => $pid, 'section' => null, 'is_buyable_pin' => false),
+        $cookies, '/pin/' . $pid . '/', 'www/pin/[id].js'
+    );
+    pin_state_merge_cookies($res['cookies']);
+    $json = json_decode((string)$res['body'], true);
+    $rr = (is_array($json) && isset($json['resource_response'])) ? $json['resource_response'] : array();
+    if (($rr['status'] ?? '') !== 'success') {
+        pin_fail('nao foi possivel salvar o pin: ' . pin_login_error($rr, $res['code']));
+    }
+    pin_emit('boardsave', array(), '', array('board' => $bid, 'pin' => $pid));
+    break;
+}
+
+case 'boardcreate': {
+    // Create a real Pinterest board for the logged-in account.
+    pin_require_login();
+    $name = trim((string)pin_param('name'));
+    $desc = trim((string)pin_param('description'));
+    $privacy = pin_param('privacy') === 'secret' ? 'secret' : 'public';
+    if ($name === '') { pin_fail('missing name'); }
+    $u = pin_logged_user();
+    $cookies = pin_state_cookies();
+    $res = pin_resource_action(
+        'BoardResource', 'create',
+        array(
+            'name' => $name, 'description' => $desc, 'category' => 'other',
+            'privacy' => $privacy, 'layout' => 'default',
+            'collab_board_email' => 'true', 'collaborator_invites_enabled' => 'true',
+        ),
+        $cookies, '/' . rawurlencode($u) . '/boards/', 'www/[username].js'
+    );
+    pin_state_merge_cookies($res['cookies']);
+    $json = json_decode((string)$res['body'], true);
+    $rr = (is_array($json) && isset($json['resource_response'])) ? $json['resource_response'] : array();
+    if (($rr['status'] ?? '') !== 'success') {
+        pin_fail('nao foi possivel criar o board: ' . pin_login_error($rr, $res['code']));
+    }
+    $d = $rr['data'] ?? array();
+    if (!is_array($d) || empty($d['id'])) { pin_fail('board criado, mas a resposta veio vazia'); }
+    if (empty($d['url'])) {
+        $slug = (string)($d['slug'] ?? '');
+        $d['url'] = '/' . $u . '/' . ($slug === '' ? (string)$d['id'] : $slug) . '/';
+    }
+    if (empty($d['owner']['username'])) { $d['owner'] = array('username' => $u); }
+    pin_emit('board', array(), '', array('b' => pin_compact_board($d)));
+    break;
+}
+
+case 'boardedit': {
+    // Rename / change the description or privacy of a real board.
+    pin_require_login();
+    $bid = preg_replace('/[^0-9]/', '', (string)pin_param('board_id'));
+    $name = trim((string)pin_param('name'));
+    if ($bid === '' || $name === '') { pin_fail('missing board_id/name'); }
+    $desc = trim((string)pin_param('description'));
+    $privacy = pin_param('privacy') === 'secret' ? 'secret' : 'public';
+    $cookies = pin_state_cookies();
+    $res = pin_resource_action(
+        'BoardResource', 'update',
+        array('board_id' => $bid, 'name' => $name, 'description' => $desc, 'privacy' => $privacy),
+        $cookies, '/', 'www/[username]/board/[slug].js'
+    );
+    pin_state_merge_cookies($res['cookies']);
+    $json = json_decode((string)$res['body'], true);
+    $rr = (is_array($json) && isset($json['resource_response'])) ? $json['resource_response'] : array();
+    if (($rr['status'] ?? '') !== 'success') {
+        pin_fail('nao foi possivel alterar o board: ' . pin_login_error($rr, $res['code']));
+    }
+    $d = $rr['data'] ?? array();
+    pin_emit('board', array(), '', array('b' => is_array($d) ? pin_compact_board($d) : array()));
+    break;
+}
+
+case 'boarddelete': {
+    // Delete a real board (Pinterest requires the logged-in owner).
+    pin_require_login();
+    $bid = preg_replace('/[^0-9]/', '', (string)pin_param('board_id'));
+    if ($bid === '') { pin_fail('missing board_id'); }
+    $cookies = pin_state_cookies();
+    $res = pin_resource_action(
+        'BoardResource', 'delete', array('board_id' => $bid),
+        $cookies, '/', 'www/[username].js'
+    );
+    pin_state_merge_cookies($res['cookies']);
+    $json = json_decode((string)$res['body'], true);
+    $rr = (is_array($json) && isset($json['resource_response'])) ? $json['resource_response'] : array();
+    if (($rr['status'] ?? '') !== 'success') {
+        pin_fail('nao foi possivel excluir o board: ' . pin_login_error($rr, $res['code']));
+    }
+    pin_emit('boarddelete', array(), '', array('board' => $bid));
     break;
 }
 
