@@ -156,6 +156,14 @@ function pin_new_token() {
 }
 
 function pin_state_dir() {
+    // Persist sessions on the mounted dl volume so container redeploys don't log users out.
+    $candidates = array('/app/dl/.pstate/pinses', sys_get_temp_dir() . '/pinses');
+    foreach ($candidates as $d) {
+        $parent = dirname($d);
+        if (!is_dir($parent)) { continue; }
+        if (!is_dir($d)) { @mkdir($d, 0700, true); @chmod($d, 0700); }
+        if (is_dir($d) && is_writable($d)) { return $d; }
+    }
     $d = sys_get_temp_dir() . '/pinses';
     if (!is_dir($d)) { @mkdir($d, 0700, true); @chmod($d, 0700); }
     return $d;
@@ -164,26 +172,29 @@ function pin_state_dir() {
 function pin_state_file() {
     $t = pin_request_token();
     if ($t === '') { return null; }
-    return pin_state_dir() . '/' . hash('sha256', $t) . '.json';
+    return pin_state_dir() . '/' . hash('sha256', $t) . '.php';
 }
 
 function pin_state_load() {
     $f = pin_state_file();
     if ($f === null || !is_file($f)) { return null; }
-    $j = json_decode((string)@file_get_contents($f), true);
+    $raw = (string)@file_get_contents($f);
+    $pos = strpos($raw, "\n");
+    $json = ($pos === false) ? $raw : substr($raw, $pos + 1);
+    $j = json_decode($json, true);
     return is_array($j) ? $j : null;
 }
 
 function pin_state_save($arr) {
     $f = pin_state_file();
     if ($f === null) { return; }
-    @file_put_contents($f, json_encode($arr), LOCK_EX);
+    $payload = "<?php http_response_code(403); exit; ?>\n" . json_encode($arr);
+    @file_put_contents($f, $payload, LOCK_EX);
     @chmod($f, 0600);
-    // Opportunistic GC: drop sessions untouched for a week so the temp dir
-    // cannot grow forever on a public proxy (accounts are re-created by login).
+    // Opportunistic GC: drop sessions untouched for 30 days.
     if (random_int(1, 100) === 1) {
-        foreach ((array)@glob(pin_state_dir() . '/*.json') as $old) {
-            if (is_file($old) && filemtime($old) < time() - 7 * 86400) { @unlink($old); }
+        foreach ((array)@glob(pin_state_dir() . '/*') as $old) {
+            if (is_file($old) && basename($old)[0] !== '.' && filemtime($old) < time() - 30 * 86400) { @unlink($old); }
         }
     }
 }
