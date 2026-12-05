@@ -330,6 +330,13 @@ function pin_param($name, $default = '') {
         ? $GLOBALS['pin_raw_body'][$name] : $default;
 }
 
+/** True when a parameter was actually sent (distinguishes absent from empty). */
+function pin_has_param($name) {
+    if (isset($_GET[$name]) || isset($_POST[$name])) { return true; }
+    pin_param('__probe__');
+    return array_key_exists($name, $GLOBALS['pin_raw_body']);
+}
+
 /** Aborts with a friendly error unless a Pinterest session is active. */
 function pin_require_login() {
     if (pin_logged_user() === '') { pin_fail('entre na sua conta do Pinterest primeiro'); }
@@ -815,12 +822,18 @@ case 'boardedit': {
     $bid = preg_replace('/[^0-9]/', '', (string)pin_param('board_id'));
     $name = trim((string)pin_param('name'));
     if ($bid === '' || $name === '') { pin_fail('missing board_id/name'); }
-    $desc = trim((string)pin_param('description'));
-    $privacy = pin_param('privacy') === 'secret' ? 'secret' : 'public';
+    // Only touch the fields the client sent, so renaming a board never wipes
+    // its description or turns a secret board public.
+    $options = array('board_id' => $bid, 'name' => $name);
+    if (pin_has_param('description')) {
+        $options['description'] = trim((string)pin_param('description'));
+    }
+    if (pin_has_param('privacy')) {
+        $options['privacy'] = pin_param('privacy') === 'secret' ? 'secret' : 'public';
+    }
     $cookies = pin_state_cookies();
     $res = pin_resource_action(
-        'BoardResource', 'update',
-        array('board_id' => $bid, 'name' => $name, 'description' => $desc, 'privacy' => $privacy),
+        'BoardResource', 'update', $options,
         $cookies, '/', 'www/[username]/board/[slug].js'
     );
     pin_state_merge_cookies($res['cookies']);
