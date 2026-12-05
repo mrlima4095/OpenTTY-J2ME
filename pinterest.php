@@ -865,7 +865,7 @@ case 'qrpoll': {
     $state['cookies'] = $res['cookies'];
     unset($state['qr_token'], $state['qr_at'], $state['qr_cookies']);
     pin_state_save($state);
-    pin_emit('login', array(), '', array('u' => array('us' => $name)));
+    pin_emit('login', array(), '', array('t' => pin_request_token(), 'u' => array('us' => $name)));
     break;
 }
 
