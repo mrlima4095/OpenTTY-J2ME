@@ -592,17 +592,28 @@ case 'search': {
     $q = trim((string)($_GET['q'] ?? ''));
     $scope = ($_GET['scope'] ?? 'pins') === 'boards' ? 'boards' : 'pins';
     if ($q === '') { pin_fail('missing q'); }
-    $options = array('query' => $q, 'scope' => $scope, 'page_size' => $n);
-    if ($bm !== '') { $options['bookmarks'] = array($bm); }
-    $rr = pin_api('BaseSearchResource', 'www/search-index/search-page.v2.ts', $options);
-    $results = $rr['data']['results'] ?? array();
     $items = array();
-    foreach ($results as $r) {
-        if (($r['type'] ?? '') === 'promotion' || !empty($r['is_promoted'])) { continue; }
-        $items[] = $scope === 'boards' ? pin_compact_board($r) : pin_compact_pin($r);
-        if (count($items) >= $n) { break; }
+    $seen = array();
+    $next = $bm;
+    $tries = 0;
+    while (count($items) < $n && $tries < 6) {
+        $tries++;
+        $options = array('query' => $q, 'scope' => $scope, 'page_size' => $n);
+        if ($next !== '') { $options['bookmarks'] = array($next); }
+        $rr = pin_api('BaseSearchResource', 'www/search-index/search-page.v2.ts', $options);
+        $results = $rr['data']['results'] ?? array();
+        foreach ($results as $r) {
+            if (($r['type'] ?? '') === 'promotion' || !empty($r['is_promoted'])) { continue; }
+            $rid = $scope === 'boards' ? (string)($r['id'] ?? '') : pin_numeric_id($r);
+            if ($rid !== '' && isset($seen[$rid])) { continue; }
+            if ($rid !== '') { $seen[$rid] = true; }
+            $items[] = $scope === 'boards' ? pin_compact_board($r) : pin_compact_pin($r);
+            if (count($items) >= $n) { break; }
+        }
+        $next = (string)($rr['bookmark'] ?? '');
+        if ($next === '' || $next === '-end-' || count($results) === 0) { break; }
     }
-    pin_emit($scope === 'boards' ? 'boards' : 'pins', $items, $rr['bookmark'] ?? '');
+    pin_emit($scope === 'boards' ? 'boards' : 'pins', $items, $next);
     break;
 }
 
@@ -1133,24 +1144,42 @@ case 'home': {
         pin_emit('pins', array(), '', array('u' => pin_guest_profile('Entre para ver seu feed.')));
         break;
     }
-    try {
-        $options = array(
-            'page_size' => (int)$n,
-            'field_set_key' => 'mobile_grid_item',
-        );
-        if ($bm !== '') { $options['bookmarks'] = array($bm); }
-        $rr = pin_api('UserHomefeedResource', 'www/index.js', $options);
-    } catch (Throwable $e) {
+    $items = array();
+    $seen = array();
+    $next = $bm;
+    $tries = 0;
+    $expired = false;
+    while (count($items) < $n && $tries < 6) {
+        $tries++;
+        try {
+            $options = array(
+                'page_size' => (int)$n,
+                'field_set_key' => 'mobile_grid_item',
+            );
+            if ($next !== '') { $options['bookmarks'] = array($next); }
+            $rr = pin_api('UserHomefeedResource', 'www/index.js', $options);
+        } catch (Throwable $e) {
+            $expired = true;
+            break;
+        }
+        $data = $rr['data'] ?? array();
+        foreach ($data as $p) {
+            if (!is_array($p)) { continue; }
+            $rid = pin_numeric_id($p);
+            if ($rid !== '' && isset($seen[$rid])) { continue; }
+            if ($rid !== '') { $seen[$rid] = true; }
+            $items[] = pin_compact_pin($p);
+        }
+        $next = (string)($rr['bookmark'] ?? '');
+        if ($next === '' || $next === '-end-' || count($data) === 0) { break; }
+    }
+    if ($expired && count($items) === 0) {
         pin_emit('pins', array(), '', array('u' => pin_guest_profile('Sessao expirada. Entre de novo.')));
         break;
     }
-    $items = array();
-    foreach (($rr['data'] ?? array()) as $p) {
-        if (is_array($p)) { $items[] = pin_compact_pin($p); }
-    }
     // Include the account name so the client can tell an empty feed apart from
     // an expired session without another round trip.
-    pin_emit('pins', $items, $rr['bookmark'] ?? '', array(
+    pin_emit('pins', $items, $next, array(
         'u' => array('us' => pin_logged_user()),
     ));
     break;
