@@ -575,7 +575,7 @@ pin_rate_limit();
 $op = isset($_GET['op']) ? (string)$_GET['op'] : '';
 $n = isset($_GET['n']) ? (int)$_GET['n'] : 10;
 if ($n < 1) { $n = 10; }
-if ($n > 25) { $n = 25; }
+if ($n > 50) { $n = 50; }
 $bm = isset($_GET['bm']) ? (string)$_GET['bm'] : '';
 $cache_key = $_SERVER['QUERY_STRING'] ?? $op;
 
