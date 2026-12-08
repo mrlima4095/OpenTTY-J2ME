@@ -435,14 +435,15 @@ function pin_curl($url, $extra_headers = array()) {
  * for anonymous calls; if a session token is set (via login) the handler
  * header includes it so Pinterest treats the request as logged‑in.
  */
-function pin_api_try($resource, $handler, $options) {
+function pin_api_try($resource, $handler, $options, $source_url = '/') {
     $data = json_encode(array('options' => $options, 'context' => array()));
-    $url = 'https://www.pinterest.com/resource/' . $resource . '/get/?source_id=&data=' . rawurlencode($data);
+    $url = 'https://www.pinterest.com/resource/' . $resource . '/get/?source_url=' . rawurlencode($source_url) . '&data=' . rawurlencode($data);
     $extra = array(
         'X-Pinterest-PWS-Handler: ' . $handler,
         'X-Requested-With: XMLHttpRequest',
         'X-Pinterest-AppState: active',
-        'Referer: https://www.pinterest.com/',
+        'X-Pinterest-Source-Url: ' . $source_url,
+        'Referer: https://www.pinterest.com' . ($source_url === '/' ? '/' : $source_url),
     );
     $body = pin_curl($url, $extra);
     if ($body === false) { return null; }
@@ -740,32 +741,39 @@ case 'comments': {
     }
     $rr = null;
     // Try modern unified comments shapes.
+    $apdNum = ($apd !== '' && ctype_digit($apd)) ? (int)$apd : $apd;
+    $pidNum = ($pid !== '' && ctype_digit($pid)) ? (int)$pid : $pid;
     $bases = array();
     if ($apd !== '') {
+        $bases[] = array('aggregated_pin_data_id' => $apdNum, 'page_size' => $n);
         $bases[] = array('aggregated_pin_data_id' => $apd, 'page_size' => $n);
-        $bases[] = array('aggregated_pin_data' => $apd, 'page_size' => $n);
+        $bases[] = array('aggregated_pin_data' => $apdNum, 'page_size' => $n);
         $bases[] = array('object_id' => $apd, 'page_size' => $n);
         $bases[] = array('objectId' => $apd, 'page_size' => $n);
     }
     $bases[] = array('pin_id' => $pid, 'page_size' => $n);
+    $bases[] = array('pin_id' => $pidNum, 'page_size' => $n);
     $bases[] = array('source_interest_id' => $pid, 'source_interest_type' => 'pin', 'page_size' => $n);
     $bases[] = array('id' => $pid, 'page_size' => $n);
+    $source = '/pin/' . $pid . '/';
     $resources = array(
         array('UnifiedCommentsResource', 'www/pin/[id].js'),
         array('AggregatedCommentResource', 'www/pin/[id].js'),
         array('PinCommentListResource', 'www/pin/[id].js'),
         array('CommentRepliesResource', 'www/pin/[id].js'),
         array('PinCommentsResource', 'www/pin/[id].js'),
+        array('RelatedPinFeedResource', 'www/pin/[id].js'),
     );
     foreach ($resources as $res) {
         foreach ($bases as $options) {
-            if ($bm !== '') { $options['bookmarks'] = array($bm); }
-            $rr = pin_api_try($res[0], $res[1], $options);
+            $opts = $options;
+            if ($bm !== '') { $opts['bookmarks'] = array($bm); }
+            $rr = pin_api_try($res[0], $res[1], $opts, $source);
             if ($rr !== null) { break 2; }
         }
     }
     if ($rr === null) {
-        pin_emit('comments', array(), '', array('apd' => $apd));
+        pin_emit('comments', array(), '', array('apd' => $apd, 'warn' => 'unavailable'));
         break;
     }
     $items = array();
