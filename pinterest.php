@@ -519,11 +519,14 @@ function pin_compact_pin($p) {
     }
     $apd = $p['aggregated_pin_data'] ?? array();
     $apdId = is_array($apd) ? (string)($apd['id'] ?? '') : (string)$apd;
-    $liked = !empty($p['reaction_counts']) || !empty($p['done_by_me']);
-    $myReaction = '';
-    if (!empty($p['done_by_me']) && is_array($p['reaction_counts'])) {
-        foreach ($p['reaction_counts'] as $k => $v) { if ((int)$v > 0) { $myReaction = (string)$k; break; } }
+    $liked = -1; // unknown
+    if (isset($p['has_been_liked'])) { $liked = !empty($p['has_been_liked']) ? 1 : 0; }
+    elseif (isset($p['is_liked'])) { $liked = !empty($p['is_liked']) ? 1 : 0; }
+    elseif (isset($p['liked_by_me'])) { $liked = !empty($p['liked_by_me']) ? 1 : 0; }
+    elseif (isset($p['native_like']) && is_array($p['native_like']) && array_key_exists('liked', $p['native_like'])) {
+        $liked = !empty($p['native_like']['liked']) ? 1 : 0;
     }
+    $myReaction = '';
     return array(
         'id' => pin_numeric_id($p),
         'ti' => pin_trim($p['grid_title'] ?? ($p['title'] ?? ''), 80),
@@ -539,7 +542,7 @@ function pin_compact_pin($p) {
         'cc' => (int)($p['comment_count'] ?? ($p['aggregated_pin_data']['comment_count'] ?? 0)),
         'rc' => (int)($p['total_reaction_count'] ?? 0),
         'apd' => $apdId,
-        'lk' => $liked ? 1 : 0,
+        'lk' => $liked,
         'mr' => $myReaction,
     );
 }
@@ -819,25 +822,27 @@ case 'comment': {
     }
     if ($apd === '') { pin_fail('comentarios indisponiveis para este pin'); }
     $cookies = pin_state_cookies();
-    $res = pin_resource_action('AggregatedCommentResource', 'create',
-        array('aggregated_pin_data_id' => $apd, 'pin_id' => $pid, 'text' => $text),
-        $cookies, '/pin/' . $pid . '/', 'www/pin/[id].js');
-    pin_state_merge_cookies($res['cookies']);
-    $json = json_decode((string)$res['body'], true);
-    $rr = (is_array($json) && isset($json['resource_response'])) ? $json['resource_response'] : array();
-    if (($rr['status'] ?? '') !== 'success') {
-        // try legacy shape
-        $res = pin_resource_action('AggregatedCommentResource', 'create',
-            array('objectId' => $apd, 'pinId' => $pid, 'text' => $text),
-            $cookies, '/pin/' . $pid . '/', 'www/pin/[id].js');
+    $source = '/pin/' . $pid . '/';
+    $attempts = array(
+        array('AggregatedCommentResource', 'create', array('aggregated_pin_data_id' => $apd, 'pin_id' => $pid, 'text' => $text)),
+        array('AggregatedCommentResource', 'create', array('objectId' => $apd, 'pinId' => $pid, 'text' => $text)),
+        array('UnifiedCommentsResource', 'create', array('aggregated_pin_data_id' => $apd, 'pin_id' => $pid, 'text' => $text)),
+    );
+    $lastRr = array(); $lastCode = 0; $lastMsg = '';
+    foreach ($attempts as $a) {
+        $res = pin_resource_action($a[0], $a[1], $a[2], $cookies, $source, 'www/pin/[id].js');
         pin_state_merge_cookies($res['cookies']);
+        $cookies = pin_state_cookies();
         $json = json_decode((string)$res['body'], true);
         $rr = (is_array($json) && isset($json['resource_response'])) ? $json['resource_response'] : array();
-        if (($rr['status'] ?? '') !== 'success') {
-            pin_fail('nao foi possivel comentar: ' . pin_login_error($rr, $res['code']));
-        }
+        if (($rr['status'] ?? '') === 'success') { pin_emit('comment', array(), ''); break 2; }
+        $lastRr = $rr; $lastCode = $res['code'];
+        $m = (string)($rr['error']['message'] ?? ($rr['message'] ?? ''));
+        if ($m !== '' && strcasecmp($m, 'None') !== 0) $lastMsg = $m;
     }
-    pin_emit('comment', array(), '');
+    $detail = pin_login_error($lastRr, $lastCode);
+    if (($detail === 'credenciais invalidas' || $detail === 'falha na solicitacao') && $lastMsg !== '') $detail = $lastMsg;
+    pin_fail('nao foi possivel comentar: ' . $detail);
     break;
 }
 
@@ -869,25 +874,40 @@ case 'pinunlike': {
     if ($pid === '') { pin_fail('missing id'); }
     $action = ($op === 'pinlike') ? 'create' : 'delete';
     $cookies = pin_state_cookies();
-    $res = pin_resource_action('PinLikeResource', $action,
-        array('pin_id' => $pid),
-        $cookies, '/pin/' . $pid . '/', 'www/pin/[id].js');
-    pin_state_merge_cookies($res['cookies']);
-    $json = json_decode((string)$res['body'], true);
-    $rr = (is_array($json) && isset($json['resource_response'])) ? $json['resource_response'] : array();
-    if (($rr['status'] ?? '') !== 'success') {
-        // try reaction-style resource
-        $res2 = pin_resource_action('PinReactionResource', $action,
-            array('pin_id' => $pid, 'reaction_type' => 1),
-            $cookies, '/pin/' . $pid . '/', 'www/pin/[id].js');
-        pin_state_merge_cookies($res2['cookies']);
-        $json2 = json_decode((string)$res2['body'], true);
-        $rr2 = (is_array($json2) && isset($json2['resource_response'])) ? $json2['resource_response'] : array();
-        if (($rr2['status'] ?? '') !== 'success') {
-            pin_fail('nao foi possivel curtir pin: ' . pin_login_error($rr, $res['code']));
+    $source = '/pin/' . $pid . '/';
+    $attempts = array(
+        array('PinLikeResource', $action, array('pin_id' => $pid)),
+        array('PinLikeResource', $action, array('id' => $pid)),
+        array('PinReactionResource', $action, array('pin_id' => $pid, 'reaction_type' => 1)),
+        array('PinReactionResource', $action, array('pin_id' => $pid, 'reaction_type' => '1')),
+    );
+    $lastRr = array(); $lastCode = 0; $lastMsg = '';
+    foreach ($attempts as $a) {
+        $res = pin_resource_action($a[0], $a[1], $a[2], $cookies, $source, 'www/pin/[id].js');
+        pin_state_merge_cookies($res['cookies']);
+        $cookies = pin_state_cookies();
+        $json = json_decode((string)$res['body'], true);
+        $rr = (is_array($json) && isset($json['resource_response'])) ? $json['resource_response'] : array();
+        if (($rr['status'] ?? '') === 'success') {
+            pin_emit($op, array(), '', array('liked' => ($op === 'pinlike') ? 1 : 0));
+            break 2;
+        }
+        $lastRr = $rr; $lastCode = $res['code'];
+        $m = (string)($rr['error']['message'] ?? ($rr['message'] ?? ''));
+        if ($m !== '' && strcasecmp($m, 'None') !== 0) $lastMsg = $m;
+        $code = (int)($rr['error']['api_error_code'] ?? 0);
+        // Auth/session rejected for this mutation endpoint: do not keep trying shapes.
+        if ($code === 7 || $code === 401 || $res['code'] == 401 || $res['code'] == 403) {
+            pin_fail('sessao do Pinterest nao permite curtir por este app. Saia e entre de novo; se continuar, o Pinterest bloqueou esta acao neste proxy.');
         }
     }
-    pin_emit($op, array(), '');
+    $detail = pin_login_error($lastRr, $lastCode);
+    if (($detail === 'credenciais invalidas' || $detail === 'falha na solicitacao') && $lastMsg !== '') $detail = $lastMsg;
+    // Keep session valid for feed/account actions; Pinterest blocks this specific mutation.
+    if ($detail === 'credenciais invalidas') {
+        $detail = 'Pinterest recusou esta acao para esta sessao (pode exigir login web/cookies novos). Saia e entre de novo.';
+    }
+    pin_fail('nao foi possivel curtir pin: ' . $detail);
     break;
 }
 
