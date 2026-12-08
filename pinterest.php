@@ -738,33 +738,56 @@ case 'comments': {
             $apd = is_array($d['aggregated_pin_data'] ?? null) ? (string)($d['aggregated_pin_data']['id'] ?? '') : (string)($d['aggregated_pin_data'] ?? '');
         }
     }
-    if ($apd === '') { pin_fail('comentarios indisponiveis para este pin'); }
-    $options = array('aggregated_pin_data_id' => $apd, 'page_size' => $n);
-    if ($bm !== '') { $options['bookmarks'] = array($bm); }
-    $rr = pin_api_try('AggregatedCommentResource', 'www/pin/[id].js', $options);
-    if ($rr === null) {
-        // fallback shape
-        $options = array('object_id' => $apd, 'page_size' => $n);
-        if ($bm !== '') { $options['bookmarks'] = array($bm); }
-        $rr = pin_api_try('AggregatedCommentResource', 'www/pin/[id].js', $options);
+    $rr = null;
+    // Try modern unified comments shapes.
+    $bases = array();
+    if ($apd !== '') {
+        $bases[] = array('aggregated_pin_data_id' => $apd, 'page_size' => $n);
+        $bases[] = array('aggregated_pin_data' => $apd, 'page_size' => $n);
+        $bases[] = array('object_id' => $apd, 'page_size' => $n);
+        $bases[] = array('objectId' => $apd, 'page_size' => $n);
     }
-    if ($rr === null) { pin_fail('nao foi possivel carregar comentarios'); }
+    $bases[] = array('pin_id' => $pid, 'page_size' => $n);
+    $bases[] = array('source_interest_id' => $pid, 'source_interest_type' => 'pin', 'page_size' => $n);
+    $bases[] = array('id' => $pid, 'page_size' => $n);
+    $resources = array(
+        array('UnifiedCommentsResource', 'www/pin/[id].js'),
+        array('AggregatedCommentResource', 'www/pin/[id].js'),
+        array('PinCommentListResource', 'www/pin/[id].js'),
+        array('CommentRepliesResource', 'www/pin/[id].js'),
+        array('PinCommentsResource', 'www/pin/[id].js'),
+    );
+    foreach ($resources as $res) {
+        foreach ($bases as $options) {
+            if ($bm !== '') { $options['bookmarks'] = array($bm); }
+            $rr = pin_api_try($res[0], $res[1], $options);
+            if ($rr !== null) { break 2; }
+        }
+    }
+    if ($rr === null) {
+        pin_emit('comments', array(), '', array('apd' => $apd));
+        break;
+    }
     $items = array();
     $data = $rr['data'] ?? array();
     $list = array();
     if (is_array($data) && isset($data[0])) $list = $data;
     elseif (is_array($data) && isset($data['comments']) && is_array($data['comments'])) $list = $data['comments'];
+    elseif (is_array($data) && isset($data['results']) && is_array($data['results'])) $list = $data['results'];
     foreach ($list as $c) {
         if (!is_array($c)) continue;
-        $user = $c['user'] ?? ($c['commenter'] ?? array());
+        $user = $c['user'] ?? ($c['commenter'] ?? ($c['creator'] ?? array()));
+        if (isset($c['data']) && is_array($c['data'])) $c = array_merge($c, $c['data']);
+        $text = $c['text'] ?? ($c['comment'] ?? ($c['comment_text'] ?? ''));
+        if (is_array($text)) $text = (string)($text['text'] ?? ($text['body'] ?? ''));
         $items[] = array(
-            'id' => (string)($c['id'] ?? ''),
-            'tx' => pin_trim($c['text'] ?? ($c['comment'] ?? ''), 500),
-            'us' => (string)($user['username'] ?? ''),
-            'un' => (string)($user['full_name'] ?? ($user['username'] ?? '')),
-            'im' => (string)($user['image_medium_url'] ?? ($user['image_small_url'] ?? '')),
+            'id' => (string)($c['id'] ?? ($c['comment_id'] ?? '')),
+            'tx' => pin_trim($text, 500),
+            'us' => (string)(is_array($user) ? ($user['username'] ?? '') : ''),
+            'un' => (string)(is_array($user) ? ($user['full_name'] ?? ($user['username'] ?? '')) : ''),
+            'im' => (string)(is_array($user) ? ($user['image_medium_url'] ?? ($user['image_small_url'] ?? '')) : ''),
             'ct' => (string)($c['created_at'] ?? ''),
-            'lc' => (int)($c['like_count'] ?? ($c['helpful_count'] ?? 0)),
+            'lc' => (int)($c['like_count'] ?? ($c['helpful_count'] ?? ($c['reaction_counts']['1'] ?? 0))),
             'lk' => !empty($c['done_by_me']) ? 1 : 0,
             'tg' => (string)($c['tag'] ?? ($c['type'] ?? '')),
         );
