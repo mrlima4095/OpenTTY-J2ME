@@ -86,7 +86,7 @@ return {
         ["sync"] = { remote = "sys/sync", here = "/bin/sync", description = "OpenTTY Updater Checker" },
         ["svchost"] = { remote = "sys/svchost.lua", here = "/bin/svchost", description = "Quick Launch Services" },
         ["tac"] = { remote = "file/tac", here = "/bin/tac", riscv = true, description = "Print lines of a file in reverse order" },
-        ["title"] = { remote = "sys/title.lua", here = "/bin/title", description = "Set title of current window" },
+        ["title"] = { remote = "sys/x11/title.lua", here = "/bin/title", description = "Set title of current window" },
         ["sudo"] = { remote = "sys/sudo.lua", here = "/bin/sudo", description = "" },
         ["smile"] = { remote = "sys/smile/main.lua", here = "/bin/smile", depends = { "event", "logs" }, description = "Service Manager" },
         ["sort"] = { remote = "file/sort.lua", here = "/bin/sort", description = "Sort lines of file" },
