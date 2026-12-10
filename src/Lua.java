@@ -4937,9 +4937,16 @@ public class Lua {
                 midlet.sys.remove(PID);
                 if (hadScreen) {
                     Displayable target = null;
-                    for (Enumeration e = midlet.sys.keys(); e.hasMoreElements();) {
-                        Process p = (Process) midlet.sys.get(e.nextElement());
-                        if (p != null && p.screen != null) { target = p.screen; }
+                    // | Go back to the screen of the process that launched us
+                    // | (e.g. the explorer that opened nano), not to whichever
+                    // | process happens to come last in the table enumeration.
+                    Process parent = proc.parentPid == null ? null : (Process) midlet.sys.get(proc.parentPid);
+                    if (parent != null && parent.screen != null) { target = parent.screen; }
+                    if (target == null) {
+                        for (Enumeration e = midlet.sys.keys(); e.hasMoreElements();) {
+                            Process p = (Process) midlet.sys.get(e.nextElement());
+                            if (p != null && p.screen != null) { target = p.screen; }
+                        }
                     }
                     if (target != null) { midlet.display.setCurrent(target); }
                     else { midlet.destroyApp(true); }
