@@ -321,7 +321,10 @@ local function showFile(path)
     if status ~= 0 then
         viewFallback(path)
     else
-        refresh()
+        -- nano keeps running in its own screen (its process stays registered),
+        -- so only refresh the list underneath: displaying the explorer here
+        -- would hide the editor the user just opened.
+        populate(cwd)
     end
 end
 
