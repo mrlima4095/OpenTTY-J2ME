@@ -733,15 +733,25 @@ case 'comments': {
     $tries = 0;
     while (count($items) < $n && $tries < 3) {
         $tries++;
-        $options = array('page_size' => max(10, $n));
-        if ($agg !== '') { $options['aggregated_pin_data_id'] = $agg; }
-        $options['pin_id'] = $id;
-        $options['comment_featured_ids'] = array();
-        if ($next !== '') { $options['bookmarks'] = array($next); }
-        $json = pin_api_try('UnifiedCommentsResource', 'www/pin/[id].js', $options);
-        if (!$json) { $json = pin_api_try('UnifiedCommentsResource', 'www/pin/[id]/comments.js', $options); }
+        $base = array('page_size' => max(10, $n));
+        if ($next !== '') { $base['bookmarks'] = array($next); }
+        $optionSets = array();
+        if ($agg !== '') {
+            $optionSets[] = array_merge($base, array('aggregated_pin_data' => array('id' => $agg, 'type' => 'aggregatedpindata'), 'comment_featured_ids' => array()));
+            $optionSets[] = array_merge($base, array('aggregated_pin_data' => array('id' => $agg), 'comment_featured_ids' => array()));
+            $optionSets[] = array_merge($base, array('aggregated_pin_data_id' => $agg, 'comment_featured_ids' => array()));
+        }
+        $optionSets[] = array_merge($base, array('pin_id' => $id, 'comment_featured_ids' => array()));
+        $json = null;
+        foreach ($optionSets as $options) {
+            $json = pin_api_try('UnifiedCommentsResource', 'www/pin/[id].js', $options);
+            if ($json) { break; }
+            $json = pin_api_try('UnifiedCommentsResource', 'www/pin/[id]/comments.js', $options);
+            if ($json) { break; }
+        }
         if (!$json) {
-            if ($tries == 1) { pin_fail('Pinterest request failed', 502); }
+            // Pinterest often requires login for comment reads; return empty list
+            // instead of hard 502 so the client shows "no comments"/empty state.
             break;
         }
         $data = $json['data'] ?? array();
