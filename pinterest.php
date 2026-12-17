@@ -746,9 +746,10 @@ case 'comments': {
         $optionSets[] = array_merge($base, array('pin_id' => $id, 'comment_featured_ids' => array()));
         $json = null;
         $authNeeded = false;
+        $lastErr = '';
         foreach ($optionSets as $options) {
-            $data = json_encode(array('options' => $options, 'context' => array()));
-            $url = 'https://www.pinterest.com/resource/UnifiedCommentsResource/get/?source_url=' . rawurlencode('/pin/' . $id . '/') . '&data=' . rawurlencode($data);
+            $payload = json_encode(array('options' => $options, 'context' => array()));
+            $url = 'https://www.pinterest.com/resource/UnifiedCommentsResource/get/?source_url=' . rawurlencode('/pin/' . $id . '/') . '&data=' . rawurlencode($payload);
             $extra = array(
                 'X-Pinterest-PWS-Handler: www/pin/[id].js',
                 'X-Requested-With: XMLHttpRequest',
@@ -756,21 +757,44 @@ case 'comments': {
                 'X-Pinterest-Source-Url: /pin/' . rawurlencode($id) . '/',
                 'Referer: https://www.pinterest.com/pin/' . rawurlencode($id) . '/',
             );
-            $body = pin_curl($url, $extra);
-            if ($body === false) { continue; }
+            // pin_curl() returns false for non-2xx; fetch raw so we can detect 401.
+            $headers = array_merge(array('User-Agent: ' . PIN_UA, 'Accept: application/json', 'Accept-Encoding: gzip,deflate'), $extra);
+            $cookies = pin_state_cookies();
+            if (!empty($cookies)) { $headers[] = 'Cookie: ' . pin_cookie_header($cookies); }
+            $ch = curl_init();
+            curl_setopt_array($ch, array(
+                CURLOPT_URL => $url,
+                CURLOPT_RETURNTRANSFER => true,
+                CURLOPT_FOLLOWLOCATION => true,
+                CURLOPT_MAXREDIRS => 5,
+                CURLOPT_TIMEOUT => 25,
+                CURLOPT_CONNECTTIMEOUT => 10,
+                CURLOPT_ENCODING => '',
+                CURLOPT_HTTPHEADER => $headers,
+            ));
+            $body = curl_exec($ch);
+            $http = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+            curl_close($ch);
+            if ($body === false || $body === '') { $lastErr = 'sem resposta do Pinterest'; continue; }
             $j = json_decode($body, true);
-            if (!is_array($j) || !isset($j['resource_response'])) { continue; }
+            if (!is_array($j) || !isset($j['resource_response'])) { $lastErr = 'resposta inválida do Pinterest'; continue; }
             $rr = $j['resource_response'];
             if (($rr['status'] ?? '') === 'success') { $json = $rr; break; }
-            $code = (int)($rr['error']['http_status'] ?? ($rr['http_status'] ?? 0));
-            $msg = (string)($rr['error']['message'] ?? '');
-            if ($code === 401 || stripos($msg, 'Authorization') !== false || stripos($msg, 'Authentication') !== false) { $authNeeded = true; }
+            $code = (int)($rr['error']['http_status'] ?? ($rr['http_status'] ?? $http));
+            $msg = (string)($rr['error']['message'] ?? ($rr['error']['message_detail'] ?? ''));
+            $apiCode = (int)($rr['error']['code'] ?? ($rr['error']['api_error_code'] ?? 0));
+            if ($msg !== '') { $lastErr = $msg; }
+            // 401/3 = auth required; 404/880 with "not a valid id (was undefined)" means wrong params.
+            if ($code === 401 || $apiCode === 3 || stripos($msg, 'Authorization') !== false || stripos($msg, 'Authentication') !== false) { $authNeeded = true; }
         }
         if (!$json) {
-            if ($authNeeded && pin_logged_user() === '') {
-                pin_fail('Pinterest exige login para ver comentários. Faça login no Pinterest no app.', 401);
+            if ($authNeeded) {
+                if (pin_logged_user() === '') {
+                    pin_fail('Pinterest exige login para ver comentários. Faça login no Pinterest no app.', 401);
+                }
+                pin_fail('Pinterest recusou autorização para ler comentários. Faça login novamente no Pinterest no app.', 401);
             }
-            // No supported anonymous endpoint / no data: degrade gracefully.
+            // No supported endpoint / no data: degrade gracefully.
             break;
         }
         $data = $json['data'] ?? array();
