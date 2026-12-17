@@ -715,6 +715,61 @@ case 'pin': {
     break;
 }
 
+case 'comments': {
+    $id = preg_replace('/[^0-9]/', '', (string)($_GET['id'] ?? ''));
+    if ($id === '') { pin_fail('missing id'); }
+    $agg = trim((string)($_GET['agg'] ?? ''));
+    if ($agg === '') {
+        $pinrr = pin_api_try('PinResource', 'www/pin/[id].js', array('id' => $id));
+        $pdata = $pinrr['data'] ?? null;
+        if (is_array($pdata)) {
+            $apd = $pdata['aggregated_pin_data'] ?? null;
+            if (is_array($apd) && isset($apd['id'])) { $agg = (string)$apd['id']; }
+        }
+    }
+    $items = array();
+    $seen = array();
+    $next = $bm;
+    $tries = 0;
+    while (count($items) < $n && $tries < 3) {
+        $tries++;
+        $options = array('page_size' => max(10, $n));
+        if ($agg !== '') { $options['aggregated_pin_data_id'] = $agg; }
+        $options['pin_id'] = $id;
+        $options['comment_featured_ids'] = array();
+        if ($next !== '') { $options['bookmarks'] = array($next); }
+        $json = pin_api_try('UnifiedCommentsResource', 'www/pin/[id].js', $options);
+        if (!$json) { $json = pin_api_try('UnifiedCommentsResource', 'www/pin/[id]/comments.js', $options); }
+        if (!$json) {
+            if ($tries == 1) { pin_fail('Pinterest request failed', 502); }
+            break;
+        }
+        $data = $json['data'] ?? array();
+        if (!is_array($data) || count($data) === 0) { break; }
+        foreach ($data as $c) {
+            if (!is_array($c)) { continue; }
+            $cid = (string)($c['id'] ?? '');
+            if ($cid === '' || isset($seen[$cid])) { continue; }
+            $seen[$cid] = true;
+            $user = $c['user'] ?? $c['commenter'] ?? array();
+            $items[] = array(
+                'id' => $cid,
+                'tx' => (string)($c['text'] ?? $c['comment_text'] ?? ''),
+                'us' => (string)($user['username'] ?? ''),
+                'un' => (string)($user['full_name'] ?? $user['username'] ?? ''),
+                'dt' => (string)($c['created_at'] ?? ''),
+                'lk' => (int)($c['like_count'] ?? $c['num_likes'] ?? 0),
+            );
+            if (count($items) >= $n) { break; }
+        }
+        $new_bm = (string)($json['bookmark'] ?? '');
+        if ($new_bm === '' || $new_bm === '-end-' || $new_bm === $next) { $next = ''; break; }
+        $next = $new_bm;
+    }
+    pin_emit('comments', $items, $next);
+    break;
+}
+
 case 'related': {
     $id = trim((string)($_GET['id'] ?? ''));
     $q = trim((string)($_GET['q'] ?? ''));
