@@ -737,21 +737,40 @@ case 'comments': {
         if ($next !== '') { $base['bookmarks'] = array($next); }
         $optionSets = array();
         if ($agg !== '') {
+            // Pinterest currently expects aggregated_pin_data as an object; anonymous
+            // requests may still be rejected (401), which we handle gracefully below.
             $optionSets[] = array_merge($base, array('aggregated_pin_data' => array('id' => $agg, 'type' => 'aggregatedpindata'), 'comment_featured_ids' => array()));
             $optionSets[] = array_merge($base, array('aggregated_pin_data' => array('id' => $agg), 'comment_featured_ids' => array()));
             $optionSets[] = array_merge($base, array('aggregated_pin_data_id' => $agg, 'comment_featured_ids' => array()));
         }
         $optionSets[] = array_merge($base, array('pin_id' => $id, 'comment_featured_ids' => array()));
         $json = null;
+        $authNeeded = false;
         foreach ($optionSets as $options) {
-            $json = pin_api_try('UnifiedCommentsResource', 'www/pin/[id].js', $options);
-            if ($json) { break; }
-            $json = pin_api_try('UnifiedCommentsResource', 'www/pin/[id]/comments.js', $options);
-            if ($json) { break; }
+            $data = json_encode(array('options' => $options, 'context' => array()));
+            $url = 'https://www.pinterest.com/resource/UnifiedCommentsResource/get/?source_url=' . rawurlencode('/pin/' . $id . '/') . '&data=' . rawurlencode($data);
+            $extra = array(
+                'X-Pinterest-PWS-Handler: www/pin/[id].js',
+                'X-Requested-With: XMLHttpRequest',
+                'X-Pinterest-AppState: active',
+                'X-Pinterest-Source-Url: /pin/' . rawurlencode($id) . '/',
+                'Referer: https://www.pinterest.com/pin/' . rawurlencode($id) . '/',
+            );
+            $body = pin_curl($url, $extra);
+            if ($body === false) { continue; }
+            $j = json_decode($body, true);
+            if (!is_array($j) || !isset($j['resource_response'])) { continue; }
+            $rr = $j['resource_response'];
+            if (($rr['status'] ?? '') === 'success') { $json = $rr; break; }
+            $code = (int)($rr['error']['http_status'] ?? ($rr['http_status'] ?? 0));
+            $msg = (string)($rr['error']['message'] ?? '');
+            if ($code === 401 || stripos($msg, 'Authorization') !== false || stripos($msg, 'Authentication') !== false) { $authNeeded = true; }
         }
         if (!$json) {
-            // Pinterest often requires login for comment reads; return empty list
-            // instead of hard 502 so the client shows "no comments"/empty state.
+            if ($authNeeded && pin_logged_user() === '') {
+                pin_fail('Pinterest exige login para ver comentários. Faça login no Pinterest no app.', 401);
+            }
+            // No supported anonymous endpoint / no data: degrade gracefully.
             break;
         }
         $data = $json['data'] ?? array();
