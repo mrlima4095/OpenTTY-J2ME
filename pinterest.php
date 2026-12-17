@@ -140,8 +140,10 @@ function pin_request_token() {
     } elseif (isset($_SERVER['HTTP_X_PINTEREST_SESSION_TOKEN'])) {
         $t = (string)$_SERVER['HTTP_X_PINTEREST_SESSION_TOKEN'];
     }
-    $t = strtolower(preg_replace('/[^A-Fa-f0-9]/', '', $t));
-    if (strlen($t) !== 32) { $t = ''; }
+    // Accept server-issued hex tokens and MIDPlay account tokens (base36 timestamp/ids).
+    $t = preg_replace('/[^A-Za-z0-9_-]/', '', (string)$t);
+    $len = strlen($t);
+    if ($len < 8 || $len > 128) { $t = ''; }
     $GLOBALS['pin_token'] = $t;
     return $t;
 }
@@ -727,26 +729,37 @@ case 'comments': {
             if (is_array($apd) && isset($apd['id'])) { $agg = (string)$apd['id']; }
         }
     }
+    // Pin-level hint: some pins disable comments.
+    $pinMeta = $pinrr ?? pin_api_try('PinResource', 'www/pin/[id].js', array('id' => $id));
+    $pdata2 = (is_array($pinMeta) ? ($pinMeta['data'] ?? null) : null);
+    if ($agg === '' && is_array($pdata2)) {
+        $apd2 = $pdata2['aggregated_pin_data'] ?? null;
+        if (is_array($apd2) && isset($apd2['id'])) { $agg = (string)$apd2['id']; }
+    }
+    $commentsDisabled = is_array($pdata2) && !empty($pdata2['comments_disabled']);
+    $commentCount = is_array($pdata2) ? (int)($pdata2['comment_count'] ?? 0) : -1;
+    if ($commentsDisabled) {
+        pin_emit('comments', array(), '');
+    }
+
     $items = array();
     $seen = array();
     $next = $bm;
     $tries = 0;
+    $authNeeded = false;
+    $lastErr = '';
     while (count($items) < $n && $tries < 3) {
         $tries++;
         $base = array('page_size' => max(10, $n));
         if ($next !== '') { $base['bookmarks'] = array($next); }
         $optionSets = array();
         if ($agg !== '') {
-            // Pinterest currently expects aggregated_pin_data as an object; anonymous
-            // requests may still be rejected (401), which we handle gracefully below.
             $optionSets[] = array_merge($base, array('aggregated_pin_data' => array('id' => $agg, 'type' => 'aggregatedpindata'), 'comment_featured_ids' => array()));
             $optionSets[] = array_merge($base, array('aggregated_pin_data' => array('id' => $agg), 'comment_featured_ids' => array()));
             $optionSets[] = array_merge($base, array('aggregated_pin_data_id' => $agg, 'comment_featured_ids' => array()));
         }
         $optionSets[] = array_merge($base, array('pin_id' => $id, 'comment_featured_ids' => array()));
         $json = null;
-        $authNeeded = false;
-        $lastErr = '';
         foreach ($optionSets as $options) {
             $payload = json_encode(array('options' => $options, 'context' => array()));
             $url = 'https://www.pinterest.com/resource/UnifiedCommentsResource/get/?source_url=' . rawurlencode('/pin/' . $id . '/') . '&data=' . rawurlencode($payload);
@@ -757,7 +770,6 @@ case 'comments': {
                 'X-Pinterest-Source-Url: /pin/' . rawurlencode($id) . '/',
                 'Referer: https://www.pinterest.com/pin/' . rawurlencode($id) . '/',
             );
-            // pin_curl() returns false for non-2xx; fetch raw so we can detect 401.
             $headers = array_merge(array('User-Agent: ' . PIN_UA, 'Accept: application/json', 'Accept-Encoding: gzip,deflate'), $extra);
             $cookies = pin_state_cookies();
             if (!empty($cookies)) { $headers[] = 'Cookie: ' . pin_cookie_header($cookies); }
@@ -784,7 +796,6 @@ case 'comments': {
             $msg = (string)($rr['error']['message'] ?? ($rr['error']['message_detail'] ?? ''));
             $apiCode = (int)($rr['error']['code'] ?? ($rr['error']['api_error_code'] ?? 0));
             if ($msg !== '') { $lastErr = $msg; }
-            // 401/3 = auth required; 404/880 with "not a valid id (was undefined)" means wrong params.
             if ($code === 401 || $apiCode === 3 || stripos($msg, 'Authorization') !== false || stripos($msg, 'Authentication') !== false) { $authNeeded = true; }
         }
         if (!$json) {
@@ -794,7 +805,13 @@ case 'comments': {
                 }
                 pin_fail('Pinterest recusou autorização para ler comentários. Faça login novamente no Pinterest no app.', 401);
             }
-            // No supported endpoint / no data: degrade gracefully.
+            // Pinterest currently blocks this resource for many pins (880/param mismatch).
+            // Be honest instead of showing fake "no comments".
+            if ($commentCount > 0) {
+                $msg = 'Pinterest não disponibilizou os comentários deste pin pelo proxy no momento.';
+                if ($lastErr !== '') { $msg .= ' (' . $lastErr . ')'; }
+                pin_fail($msg, 502);
+            }
             break;
         }
         $data = $json['data'] ?? array();
@@ -818,6 +835,9 @@ case 'comments': {
         $new_bm = (string)($json['bookmark'] ?? '');
         if ($new_bm === '' || $new_bm === '-end-' || $new_bm === $next) { $next = ''; break; }
         $next = $new_bm;
+    }
+    if (count($items) === 0 && $commentCount > 0 && $lastErr !== '' && !$authNeeded) {
+        pin_fail('Pinterest não disponibilizou os comentários deste pin pelo proxy no momento.', 502);
     }
     pin_emit('comments', $items, $next);
     break;
