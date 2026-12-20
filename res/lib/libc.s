@@ -445,55 +445,71 @@ __muldi3:
 # ---- output --------------------------------------------------
 .globl exit
 exit:
-    li      a7, 1                # SYS_EXIT (does not return; a0 = status)
+    li      a7, 93               # SYS_exit (Linux RISC-V)
     ecall
 
 .globl _exit
 _exit:
-    li      a7, 1
+    li      a7, 93               # SYS_exit
     ecall
 
 .globl abort
 abort:
-    li      a7, 1
+    li      a0, 1
+    li      a7, 93               # SYS_exit
     ecall
 
 # ---- useful syscall wrappers ---------------------------------
 .globl time
 .type time, %function
 time:
-    mv      a1, a0               # tloc: the emulator reads the pointer from a1
-    li      a7, 13               # SYS_TIME (seconds, UTC)
+    # Linux generic has no SYS_time; use clock_gettime(CLOCK_REALTIME, &ts)
+    addi    sp, sp, -32
+    sw      a0, 16(sp)           # save tloc
+    mv      a1, sp               # struct timespec {tv_sec, tv_nsec}
+    li      a0, 0                # CLOCK_REALTIME
+    li      a7, 113              # SYS_clock_gettime
     ecall
+    lw      a0, 0(sp)            # tv_sec
+    lw      t0, 16(sp)           # tloc
+    beqz    t0, 1f
+    sw      a0, 0(t0)            # *tloc = seconds
+1:
+    addi    sp, sp, 32
     ret
 
 .globl write
 write:
-    li      a7, 4                # SYS_WRITE
+    li      a7, 64               # SYS_write
     ecall
     ret
 
 .globl read
 read:
-    li      a7, 3                # SYS_READ
+    li      a7, 63               # SYS_read
     ecall
     ret
 
 .globl open
 open:
-    li      a7, 5                # SYS_OPEN
+    # open(path,flags,mode) -> openat(AT_FDCWD=-100, path, flags, mode)
+    mv      a3, a2
+    mv      a2, a1
+    mv      a1, a0
+    li      a0, -100             # AT_FDCWD
+    li      a7, 56               # SYS_openat
     ecall
     ret
 
 .globl close
 close:
-    li      a7, 6                # SYS_CLOSE
+    li      a7, 57               # SYS_close
     ecall
     ret
 
 .globl brk
 brk:
-    li      a7, 45               # SYS_BRK
+    li      a7, 214              # SYS_brk
     ecall
     ret
 
