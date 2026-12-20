@@ -10,12 +10,12 @@ len = . - message
 .section .text
 
 _start:
-    li      a7, 4                # SYS_WRITE
+    li      a7, 64               # SYS_write
     li      a0, 1                # stdout
     la      a1, message
     li      a2, len
     ecall
 
-    li      a7, 1                # SYS_EXIT
+    li      a7, 93               # SYS_exit
     li      a0, 0
     ecall
