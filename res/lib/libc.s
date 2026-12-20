@@ -130,8 +130,8 @@ _start:
     add     a2, a1, a2           # points at the argv NULL
     addi    a2, a2, 4            # envp (after the argv NULL)
     jal     main
-    # main returned; exit(0)
-    li      a7, 1                # SYS_EXIT
+    # main returned; exit(status in a0)
+    li      a7, 93               # SYS_exit
     ecall
 
 # ============================================================
