@@ -1041,6 +1041,44 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         if (pidOut != 0 && pidOut >= 0 && pidOut + 3 < memory.length) { try { writeIntLE(memory, pidOut, Integer.parseInt(childPid)); } catch (NumberFormatException e) { } }
         try { return Integer.parseInt(childPid); } catch (NumberFormatException e) { return -1; }
     }
+    private void handleWait4() {
+        // wait4(pid, wstatus, options, rusage)
+        int pidArg = registers[REG_A0];
+        int statusPtr = registers[REG_A1];
+        int options = registers[REG_A2];
+        // rusage ignored
+        if (pidArg <= 0) {
+            // wait for any child
+            java.util.Enumeration keys = midlet.exited.keys();
+            while (keys.hasMoreElements()) {
+                Object k = keys.nextElement();
+                Process child = (Process) midlet.exited.get(k);
+                if (child != null && pid.equals(child.parentPid)) {
+                    int cpid = 0; try { cpid = Integer.parseInt(String.valueOf(k)); } catch (Exception e) { continue; }
+                    if (statusPtr != 0 && statusPtr + 3 < memory.length) { writeIntLE(memory, statusPtr, (child.exitStatus & 0xFF) << 8); }
+                    midlet.exited.remove(k);
+                    registers[REG_A0] = cpid;
+                    return;
+                }
+            }
+            // any running child?
+            java.util.Enumeration ks = midlet.sys.keys();
+            while (ks.hasMoreElements()) {
+                Object k = ks.nextElement();
+                Process p = (Process) midlet.sys.get(k);
+                if (p != null && pid.equals(p.parentPid)) { registers[REG_A0] = 0; return; } // WNOHANG-like/no block
+            }
+            registers[REG_A0] = -10; // ECHILD
+            return;
+        }
+        String key = String.valueOf(pidArg);
+        Process child = (Process) midlet.exited.get(key);
+        if (child == null) { registers[REG_A0] = midlet.sys.containsKey(key) ? 0 : -10; return; }
+        if (!pid.equals(child.parentPid)) { registers[REG_A0] = -10; return; }
+        if (statusPtr != 0 && statusPtr + 3 < memory.length) { writeIntLE(memory, statusPtr, (child.exitStatus & 0xFF) << 8); }
+        midlet.exited.remove(key);
+        registers[REG_A0] = pidArg;
+    }
     private int procWaitpid(int childPid, int statusPtr) {
         String key = String.valueOf(childPid);
         Process child = (Process) midlet.exited.get(key);
@@ -2062,6 +2100,22 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         return ITEM;
     }
 
+    // Run from a cloned state (used by fork/clone). Does not reset running/pc.
+    public void runFromFork() {
+        try {
+            int instructionCount = 0;
+            while (running && pc < memory.length - 3 && midlet.sys.containsKey(pid)) {
+                if (instructionCount++ > 200000000) { break; }
+                checkPendingSignals();
+                int instruction = fetchInstruction(pc);
+                pc += 4;
+                try { executeInstruction(instruction); }
+                catch (Exception e) { handleSignal(SIGSEGV); running = false; break; }
+            }
+        } catch (Throwable e) { running = false; }
+        finally { if (!uiWaiting) { executeFiniFunctions(); cleanup(); } }
+    }
+
     private int fetchInstruction(int addr) { return readIntLE(memory, addr); }
     // ===== RV32IM Core =====
     private int getReg(int r) { return (r == 0) ? 0 : registers[r]; }
@@ -2796,7 +2850,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                 handleGetrandom();
                 break;
             case SYS_WAIT4:
-                registers[REG_A0] = -10; // ECHILD
+                handleWait4();
                 break;
             case SYS_STATX:
                 registers[REG_A0] = -38; // ENOSYS
@@ -2835,7 +2889,100 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     // |
     // | Kernel
     // | (Process)
-    private void handleFork() { registers[REG_A0] = -1; }
+    private void handleFork() { handleCloneSyscall(); }
+    private void handleCloneSyscall() {
+        // Minimal fork/clone: clone current execution state into a child process.
+        // Returns child pid to parent, 0 to child.
+        try {
+            ELF child = cloneForFork();
+            final String childPid = child.pid;
+            final ELF childElf = child;
+            midlet.sys.put(childPid, child.proc);
+            new Thread(new Runnable() { public void run() {
+                try { childElf.runFromFork(); }
+                catch (Throwable e) { childElf.running = false; }
+                if (midlet.sys.containsKey(childPid)) {
+                    childElf.proc.exited = true;
+                    childElf.proc.exitStatus = childElf.registers[REG_A0];
+                    midlet.exited.put(childPid, childElf.proc);
+                    midlet.sys.remove(childPid);
+                }
+            } }, "ELF-fork-" + childPid).start();
+            registers[REG_A0] = Integer.parseInt(childPid);
+        } catch (Throwable e) {
+            registers[REG_A0] = -1;
+        }
+    }
+    private ELF cloneForFork() {
+        String childPid = midlet.genpid();
+        Hashtable childScope = midlet.cloneScope(scope);
+        Hashtable childArgs = args == null ? new Hashtable() : (Hashtable) args.clone();
+        Process childProc = new Process(midlet, "elf", (String) scope.get("PWD"), midlet.getUser(id), id, childPid, stdout, childArgs, childScope);
+        childProc.parentPid = pid;
+        childProc.name = proc != null ? proc.name : "elf";
+        ELF c = new ELF(midlet, childArgs, stdout, childScope, id, childPid, childProc);
+        c.proc = childProc;
+        childProc.elf = c;
+        // copy core execution state
+        c.memory = new byte[memory.length];
+        System.arraycopy(memory, 0, c.memory, 0, memory.length);
+        c.registers = new int[registers.length];
+        System.arraycopy(registers, 0, c.registers, 0, registers.length);
+        c.signalHandlers = new int[signalHandlers.length];
+        System.arraycopy(signalHandlers, 0, c.signalHandlers, 0, signalHandlers.length);
+        c.pc = pc;
+        c.running = true;
+        c.stackPointer = stackPointer;
+        c.nextFd = nextFd;
+        c.processUmask = processUmask;
+        c.hostName = hostName;
+        c.alarmLeft = alarmLeft;
+        c.heapStart = heapStart;
+        c.heapEnd = heapEnd;
+        c.libcHeapFree = libcHeapFree;
+        c.libcHeapTop = libcHeapTop;
+        c.libcHeapRegionEnd = libcHeapRegionEnd;
+        c.libcHeapRegionStart = libcHeapRegionStart;
+        c.memoryWarningShown = memoryWarningShown;
+        c.pltGotAddr = pltGotAddr;
+        c.dynamicSectionAddr = dynamicSectionAddr;
+        c.gotBase = gotBase;
+        c.uiWaiting = false;
+        c.cleaned = false;
+        c.nextUiHandle = nextUiHandle;
+        c.nextJmpBufId = nextJmpBufId;
+        c.elfInfo = elfInfo == null ? null : (Hashtable) elfInfo.clone();
+        c.args = childArgs;
+        // copy tables (shallow: fds/streams are shared, which is expected for fork)
+        c.allocatedBlocks = (Hashtable) allocatedBlocks.clone();
+        c.fileDescriptors = (Hashtable) fileDescriptors.clone();
+        c.socketDescriptors = (Hashtable) socketDescriptors.clone();
+        c.socketReaders = new Hashtable();
+        c.jmpBufs = (Hashtable) jmpBufs.clone();
+        c.memoryMappings = cloneVectorShallow(memoryMappings);
+        c.signalStack = cloneVectorShallow(signalStack);
+        c.uiObjects = (Hashtable) uiObjects.clone();
+        c.uiHandles = (Hashtable) uiHandles.clone();
+        c.uiEvents = new Vector();
+        c.dynamicSymbols = (Hashtable) dynamicSymbols.clone();
+        c.neededLibraries = (Hashtable) neededLibraries.clone();
+        c.globalSymbols = globalSymbols; // shared symbol cache
+        c.sharedObjectMappings = cloneVectorShallow(sharedObjectMappings);
+        c.loadedLibraries = cloneVectorShallow(loadedLibraries);
+        c.dynSymNames = cloneVectorShallow(dynSymNames);
+        c.copyRelocs = (Hashtable) copyRelocs.clone();
+        c.libSymSizes = (Hashtable) libSymSizes.clone();
+        c.futexWaiters = (Hashtable) futexWaiters.clone();
+        // child sees return value 0
+        c.registers[REG_A0] = 0;
+        return c;
+    }
+    private Vector cloneVectorShallow(Vector v) {
+        Vector n = new Vector();
+        if (v == null) return n;
+        for (int i = 0; i < v.size(); i++) { n.addElement(v.elementAt(i)); }
+        return n;
+    }
     private void handleExecve() {
         int pathAddr = registers[REG_A0], argvAddr = registers[REG_A1], envpAddr = registers[REG_A2];
         if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -1; return; }
