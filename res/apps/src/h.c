@@ -5,7 +5,7 @@
 void _start(void) {
     const char msg[] = "Hello from C!\n";
     asm volatile (
-        "li a7, 4\n"        // SYS_write
+        "li a7, 64\n"       // SYS_write
         "li a0, 1\n"        // stdout
         "mv a1, %0\n"       // buffer
         "li a2, 14\n"       // length
@@ -15,7 +15,7 @@ void _start(void) {
     );
 
     asm volatile (
-        "li a7, 1\n"        // SYS_exit
+        "li a7, 93\n"       // SYS_exit
         "li a0, 0\n"
         "ecall\n"
         : : : "a0", "a7"

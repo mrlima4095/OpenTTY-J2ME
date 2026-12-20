@@ -4,7 +4,7 @@
 
 void write_syscall(int fd, const char* buf, int count) {
     __asm__ volatile (
-        "li a7, 4\n"        // syscall write
+        "li a7, 64\n"       // syscall write
         "mv a0, %0\n"       // fd
         "mv a1, %1\n"       // buffer
         "mv a2, %2\n"       // count
@@ -16,7 +16,7 @@ void write_syscall(int fd, const char* buf, int count) {
 
 void exit_syscall(int status) {
     __asm__ volatile (
-        "li a7, 1\n"        // syscall exit
+        "li a7, 93\n"       // syscall exit
         "mv a0, %0\n"       // status
         "ecall\n"
         : : "r"(status)

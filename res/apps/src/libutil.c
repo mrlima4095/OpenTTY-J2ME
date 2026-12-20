@@ -19,3 +19,7 @@ unsigned int rotl(unsigned int v, int n)
     if (n == 0) { return v; }
     return (v << n) | (v >> (32 - n));
 }
+int triple(int x) { return x * 3; }
+int fib(int n) { if (n < 2) { return n; } return fib(n - 1) + fib(n - 2); }
+int counter = 0;
+int bump(void) { counter = counter + 1; return counter; }
