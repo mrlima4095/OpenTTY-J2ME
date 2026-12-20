@@ -25,17 +25,18 @@ _start:
 
     lw      s0, 8(sp)            # argv[1] = nome do arquivo
 
-    mv      a0, s0               # open(filename, O_RDONLY, 0)
-    li      a1, 0
+    mv      a1, s0               # openat(AT_FDCWD, filename, O_RDONLY, 0)
+    li      a0, -100
     li      a2, 0
-    li      a7, 5
+    li      a3, 0
+    li      a7, 56               # SYS_openat
     ecall
 
     bltz    a0, open_error
     mv      s1, a0               # fd
 
 read_loop:
-    li      a7, 3                # read(fd, buffer, BUFSZ)
+    li      a7, 63               # SYS_read
     mv      a0, s1
     la      a1, buffer
     li      a2, 4096
@@ -44,7 +45,7 @@ read_loop:
     blez    a0, close_file
 
     mv      s2, a0               # n lidos
-    li      a7, 4                # write(1, buffer, n)
+    li      a7, 64               # SYS_write
     li      a0, 1
     la      a1, buffer
     mv      a2, s2
@@ -52,13 +53,13 @@ read_loop:
     j       read_loop
 
 close_file:
-    li      a7, 6                # close(fd)
+    li      a7, 57               # SYS_close
     mv      a0, s1
     ecall
     j       exit
 
 usage:
-    li      a7, 4                # write(1, usage_msg, usage_len)
+    li      a7, 64               # SYS_write
     li      a0, 1
     la      a1, usage_msg
     li      a2, usage_len
@@ -66,14 +67,14 @@ usage:
     j       exit
 
 open_error:
-    li      a7, 4
+    li      a7, 64               # SYS_write
     li      a0, 1
     la      a1, err_msg
     li      a2, err_len
     ecall
 
 exit:
-    li      a7, 1                # exit(0)
+    li      a7, 93               # SYS_exit
     li      a0, 0
     ecall
 

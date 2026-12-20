@@ -1,5 +1,5 @@
 # netudp.s (RISC-V RV32IM) - socket UDP + sendto para 127.0.0.1:8080.
-#   socket (281), sendto (290), write (4), exit (1).
+#   socket (198), sendto (206), write (64), exit (93).
 # ABI RISC-V: args a0-a7; sendto(fd, buf, len, flags, dest_addr, addrlen)
 # vai em a0..a5 (x10..x15), syscall number em a7.
 # NOTA: .data antes de .text (llvm-mc nao dobra forward refs em imm).
@@ -30,13 +30,13 @@ _start:
     li      a0, 2                # AF_INET
     li      a1, 2                # SOCK_DGRAM
     li      a2, 17               # IPPROTO_UDP
-    li      a7, 281              # SYS_SOCKET
+    li      a7, 198              # SYS_socket
     ecall
 
     bltz    a0, sock_error
     mv      s0, a0               # fd do socket
 
-    li      a7, 290              # SYS_SENDTO
+    li      a7, 206              # SYS_sendto
     mv      a0, s0               # fd
     la      a1, msg              # buffer
     li      a2, 7                # len ("HELLOUP" = 7)
@@ -47,7 +47,7 @@ _start:
 
     bltz    a0, send_error
 
-    li      a7, 4                # SYS_WRITE
+    li      a7, 64               # SYS_write
     li      a0, 1                # stdout
     la      a1, ok_msg
     li      a2, ok_len
@@ -55,7 +55,7 @@ _start:
     j       exit
 
 sock_error:
-    li      a7, 4
+    li      a7, 64
     li      a0, 1
     la      a1, serr_msg
     li      a2, serr_len
@@ -63,13 +63,13 @@ sock_error:
     j       exit
 
 send_error:
-    li      a7, 4
+    li      a7, 64
     li      a0, 1
     la      a1, derr_msg
     li      a2, derr_len
     ecall
 
 exit:
-    li      a7, 1                # SYS_EXIT
+    li      a7, 93               # SYS_exit
     li      a0, 0
     ecall

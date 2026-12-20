@@ -19,13 +19,13 @@ _start:
     li      a0, 2               # AF_INET
     li      a1, 1               # SOCK_STREAM
     li      a2, 6               # IPPROTO_TCP
-    li      a7, 281             # SYS_SOCKET
+    li      a7, 198             # SYS_socket
     ecall
 
     bltz    a0, erro
     mv      s0, a0              # socket fd
 
-    li      a7, 282             # SYS_BIND
+    li      a7, 200             # SYS_bind
     mv      a0, s0
     la      a1, sockaddr_in
     li      a2, 16
@@ -33,7 +33,7 @@ _start:
 
     bltz    a0, erro
 
-    li      a7, 284             # SYS_LISTEN
+    li      a7, 201             # SYS_listen
     mv      a0, s0
     li      a1, 5
     ecall
@@ -41,7 +41,7 @@ _start:
     bltz    a0, erro
 
 loop_accept:
-    li      a7, 285             # SYS_ACCEPT
+    li      a7, 202             # SYS_accept
     mv      a0, s0
     li      a1, 0
     li      a2, 0
@@ -50,20 +50,22 @@ loop_accept:
     bltz    a0, erro
     mv      s1, a0              # cliente
 
-    li      a7, 289             # SYS_SEND
+    li      a7, 206             # SYS_sendto (fd, buf, len, flags, dest, addrlen)
     mv      a0, s1
     la      a1, msg
     li      a2, msg_len
     li      a3, 0
+    li      a4, 0
+    li      a5, 0
     ecall
 
-    li      a7, 6               # SYS_CLOSE
+    li      a7, 57              # SYS_close
     mv      a0, s1
     ecall
 
     j       loop_accept         # aceita nova conexao
 
 erro:
-    li      a7, 1               # SYS_EXIT
+    li      a7, 93              # SYS_exit
     li      a0, 1
     ecall
