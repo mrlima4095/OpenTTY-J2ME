@@ -8,13 +8,14 @@
 # ============================================================
 # Constantes de syscall (do emulador)
 # ============================================================
-.equ SYS_EXIT,      1
-.equ SYS_READ,      3
-.equ SYS_WRITE,     4
-.equ SYS_OPEN,      5
-.equ SYS_CLOSE,     6
-.equ SYS_BRK,       45
-.equ SYS_GETPID,    20
+.equ SYS_EXIT,      93
+.equ SYS_READ,      63
+.equ SYS_WRITE,     64
+.equ SYS_OPENAT,    56
+.equ SYS_CLOSE,     57
+.equ SYS_BRK,       214
+.equ SYS_GETPID,    172
+.equ AT_FDCWD,      -100
 
 # ============================================================
 # Flags de open
@@ -55,7 +56,7 @@ _start:
 
     # Inicializa heap
     li      a0, 0
-    li      a7, SYS_BRK
+    li      a7, 214               # SYS_brk
     ecall
     la      t0, heap_start
     sw      a0, 0(t0)          # heap_start = current break
@@ -67,7 +68,7 @@ _start:
     jal     main
 
     # Exit com o retorno de main
-    li      a7, SYS_EXIT
+    li      a7, 93                # SYS_exit
     ecall
 
 # ============================================================
@@ -90,7 +91,7 @@ syscall:
 # ============================================================
 .globl write
 write:
-    li      a7, SYS_WRITE
+    li      a7, 64                # SYS_write
     ecall
     bge     a0, zero, 1f
     li      a0, -1
@@ -156,7 +157,7 @@ putchar:
 # ============================================================
 .globl read
 read:
-    li      a7, SYS_READ
+    li      a7, 63                # SYS_read
     ecall
     bge     a0, zero, 1f
     li      a0, -1
@@ -199,11 +200,15 @@ read_line:
     ret
 
 # ============================================================
-# open(path, flags, mode)
+# open(path, flags, mode) -> openat(AT_FDCWD, path, flags, mode)
 # ============================================================
 .globl open
 open:
-    li      a7, SYS_OPEN
+    mv      a3, a2
+    mv      a2, a1
+    mv      a1, a0
+    li      a0, -100             # AT_FDCWD
+    li      a7, 56               # SYS_openat
     ecall
     bge     a0, zero, 1f
     li      a0, -1
@@ -215,7 +220,7 @@ open:
 # ============================================================
 .globl close
 close:
-    li      a7, SYS_CLOSE
+    li      a7, 57                # SYS_close
     ecall
     ret
 
@@ -233,7 +238,7 @@ sbrk:
     lw      s1, 0(t0)          # heap_end atual
     add     t1, s1, a0         # novo break
     mv      a0, t1
-    li      a7, SYS_BRK
+    li      a7, 214               # SYS_brk
     ecall
     blt     a0, t1, 1f          # kernel nao alcancou o pedido -> falhou
     la      t0, heap_end
@@ -286,7 +291,7 @@ free:
 # ============================================================
 .globl getpid
 getpid:
-    li      a7, SYS_GETPID
+    li      a7, 172               # SYS_getpid
     ecall
     ret
 
@@ -295,7 +300,7 @@ getpid:
 # ============================================================
 .globl exit
 exit:
-    li      a7, SYS_EXIT
+    li      a7, 93                # SYS_exit
     ecall
 
 # ============================================================
