@@ -75,8 +75,37 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         RV_OP_BRANCH = 0x63, RV_OP_LOAD = 0x03, RV_OP_STORE = 0x23, RV_OP_OPIMM = 0x13, RV_OP_OP = 0x33,
         RV_OP_MISCMEM = 0x0F, RV_OP_SYSTEM = 0x73;
     
-    // Kernel syscalls (emulator EABI numbers)
-    private static final int SYS_EXIT = 1, SYS_FORK = 2, SYS_READ = 3, SYS_WRITE = 4, SYS_OPEN = 5, SYS_CLOSE = 6, SYS_CREAT = 8, SYS_UNLINK = 10, SYS_EXECVE = 11, SYS_CHDIR = 12, SYS_TIME = 13, SYS_LSEEK = 19, SYS_GETPID = 20, SYS_ALARM = 27, SYS_ACCESS = 33, SYS_KILL = 37, SYS_MKDIR = 39, SYS_RMDIR = 40, SYS_DUP = 41, SYS_PIPE = 42, SYS_IOCTL = 54, SYS_FCNTL = 55, SYS_UMASK = 60, SYS_DUP2 = 63, SYS_GETPPID = 64, SYS_SETSID = 66, SYS_SIGACTION = 67, SYS_SIGNAL = 48, SYS_GETRUSAGE = 77, SYS_READLINK = 85, SYS_BRK = 45, SYS_TRUNCATE = 92, SYS_FTRUNCATE = 93, SYS_SETJMP = 96, SYS_LONGJMP = 97, SYS_FSYNC = 118, SYS_SIGRETURN = 119, SYS_UNAME = 122, SYS_MPROTECT = 125, SYS_SIGPROCMASK = 126, SYS_STAT = 106, SYS_FSTAT = 108, SYS_GETTIMEOFDAY = 78, SYS_GETPRIORITY = 140, SYS_SETPRIORITY = 141, SYS_SELECT = 142, SYS_SCHED_YIELD = 158, SYS_NANOSLEEP = 162, SYS_MREMAP = 163, SYS_POLL = 168, SYS_SETHOSTNAME = 170, SYS_GETHOSTNAME = 172, SYS_MUNMAP = 91, SYS_GETRLIMIT = 191, SYS_MMAP = 192, SYS_GETCWD = 183, SYS_GETUID32 = 199, SYS_GETEUID32 = 201, SYS_GETGID32 = 200, SYS_GETEGID32 = 202, SYS_GETDENTS = 217, SYS_GETTID = 224, SYS_FUTEX = 240, SYS_SOCKET = 281, SYS_BIND = 282, SYS_CONNECT = 283, SYS_LISTEN = 284, SYS_ACCEPT = 285, SYS_GETSOCKNAME = 286, SYS_GETPEERNAME = 287, SYS_SEND = 289, SYS_SENDTO = 290, SYS_RECV = 291, SYS_RECVFROM = 292, SYS_SHUTDOWN = 293, SYS_SETSOCKOPT = 294, SYS_GETSOCKOPT = 295, SYS_SYSCALL = 0;
+    // Kernel syscalls (Linux RISC-V / asm-generic unistd.h numbering).
+    // Calling convention stays RISC-V: ecall, a7=nr, a0-a5=args, ret in a0.
+    private static final int SYS_GETCWD = 17, SYS_DUP = 23, SYS_DUP3 = 24, SYS_FCNTL = 25,
+        SYS_IOCTL = 29, SYS_MKDIRAT = 34, SYS_UNLINKAT = 35, SYS_LINKAT = 37, SYS_UMOUNT2 = 39,
+        SYS_MOUNT = 40, SYS_STATFS = 43, SYS_FACCESSAT = 48, SYS_CHDIR = 49, SYS_FCHDIR = 50, SYS_OPENAT = 56,
+        SYS_CLOSE = 57, SYS_PIPE2 = 59, SYS_GETDENTS64 = 61, SYS_LSEEK = 62, SYS_READ = 63,
+        SYS_WRITE = 64, SYS_READV = 65, SYS_WRITEV = 66, SYS_PREAD64 = 67, SYS_PWRITE64 = 68,
+        SYS_SENDFILE = 71, SYS_PSELECT6 = 72, SYS_PPOLL = 73, SYS_READLINKAT = 78,
+        SYS_NEWFSTATAT = 79, SYS_FSTAT = 80, SYS_FSYNC = 82, SYS_EXIT = 93, SYS_EXIT_GROUP = 94,
+        SYS_SET_TID_ADDRESS = 96, SYS_FUTEX = 98, SYS_NANOSLEEP = 101, SYS_GETITIMER = 102,
+        SYS_SETITIMER = 103, SYS_CLOCK_GETTIME = 113, SYS_CLOCK_NANOSLEEP = 115, SYS_SYSLOG = 116,
+        SYS_SCHED_YIELD = 124, SYS_KILL = 129, SYS_TKILL = 130, SYS_TGKILL = 131,
+        SYS_RT_SIGACTION = 134, SYS_RT_SIGPROCMASK = 135, SYS_RT_SIGRETURN = 139,
+        SYS_SETPRIORITY = 140, SYS_GETPRIORITY = 141, SYS_REBOOT = 142, SYS_SETREGID = 143,
+        SYS_SETGID = 144, SYS_SETREUID = 145, SYS_SETUID = 146, SYS_SETRESUID = 147,
+        SYS_TIMES = 153, SYS_SETPGID = 154, SYS_GETPGID = 155, SYS_GETSID = 156, SYS_SETSID = 157,
+        SYS_UNAME = 160, SYS_SETHOSTNAME = 161, SYS_GETRUSAGE = 165, SYS_UMASK = 166,
+        SYS_GETTIMEOFDAY = 169, SYS_GETPID = 172, SYS_GETPPID = 173, SYS_GETUID = 174,
+        SYS_GETEUID = 175, SYS_GETGID = 176, SYS_GETEGID = 177, SYS_GETTID = 178, SYS_SYSINFO = 179,
+        SYS_SOCKET = 198, SYS_SOCKETPAIR = 199, SYS_BIND = 200, SYS_LISTEN = 201, SYS_ACCEPT = 202,
+        SYS_CONNECT = 203, SYS_GETSOCKNAME = 204, SYS_GETPEERNAME = 205, SYS_SENDTO = 206,
+        SYS_RECVFROM = 207, SYS_SETSOCKOPT = 208, SYS_GETSOCKOPT = 209, SYS_SHUTDOWN = 210,
+        SYS_SENDMSG = 211, SYS_RECVMSG = 212, SYS_BRK = 214, SYS_MUNMAP = 215, SYS_MREMAP = 216,
+        SYS_CLONE = 220, SYS_EXECVE = 221, SYS_MMAP = 222, SYS_FADVISE64 = 223, SYS_MPROTECT = 226,
+        SYS_MSYNC = 227, SYS_MADVISE = 233, SYS_ACCEPT4 = 242, SYS_WAIT4 = 260, SYS_PRLIMIT64 = 261,
+        SYS_GETRANDOM = 278, SYS_STATX = 291, SYS_FACCESSAT2 = 439,
+        // OpenTTY-private extensions (kept out of the Linux range)
+        SYS_SETJMP = 4000, SYS_LONGJMP = 4001, SYS_SIGNAL = 4002, SYS_ALARM = 4003, SYS_SYSCALL = 0;
+    // Compatibility aliases used by existing handlers.
+    private static final int SYS_GETUID32 = SYS_GETUID, SYS_GETEUID32 = SYS_GETEUID, SYS_GETGID32 = SYS_GETGID, SYS_GETEGID32 = SYS_GETEGID;
+    private static final int SYS_SIGACTION = SYS_RT_SIGACTION, SYS_SIGPROCMASK = SYS_RT_SIGPROCMASK, SYS_SIGRETURN = SYS_RT_SIGRETURN;
     
     // Socket constants
     private static final int SOCK_STREAM = 1, SOCK_DGRAM = 2, AF_INET = 2, IPPROTO_TCP = 6, IPPROTO_UDP = 17;
@@ -2520,7 +2549,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     private int createSimpleStub(int size) { int stubAddr = findFreeMemoryRegion(size); if (stubAddr == 0) { return 0; } writeIntLE(memory, stubAddr, 0x00000513); writeIntLE(memory, stubAddr + 4, 0x00000073); writeIntLE(memory, stubAddr + 8, 0x00008067); return stubAddr; }
     private int createSyscallStub(String name) { int stubAddr = findFreeMemoryRegion(32); if (stubAddr == 0) { return 0; } int syscallNum = mapSyscallName(name); writeIntLE(memory, stubAddr, ((syscallNum & 0xFFF) << 20) | (17 << 7) | 0x13); writeIntLE(memory, stubAddr + 4, 0x00000073); writeIntLE(memory, stubAddr + 8, 0x00008067); return stubAddr; }
 
-    private int mapSyscallName(String name) { if (name.equals("exit") || name.indexOf("exit") != -1) { return SYS_EXIT; } if (name.equals("write") || name.indexOf("write") != -1) {  return SYS_WRITE; } if (name.equals("read") || name.indexOf("read") != -1) { return SYS_READ; } if (name.equals("open") || name.indexOf("open") != -1) { return SYS_OPEN; } if (name.equals("close") || name.indexOf("close") != -1) { return SYS_CLOSE; } if (name.equals("brk") || name.indexOf("brk") != -1) { return SYS_BRK; } if (name.equals("fork") || name.indexOf("fork") != -1) { return SYS_FORK; } if (name.equals("execve") || name.indexOf("exec") != -1) { return SYS_EXECVE; } return 0; }
+    private int mapSyscallName(String name) { if (name.equals("exit") || name.indexOf("exit") != -1) { return SYS_EXIT; } if (name.equals("write") || name.indexOf("write") != -1) { return SYS_WRITE; } if (name.equals("read") || name.indexOf("read") != -1) { return SYS_READ; } if (name.equals("openat") || name.indexOf("open") != -1) { return SYS_OPENAT; } if (name.equals("close") || name.indexOf("close") != -1) { return SYS_CLOSE; } if (name.equals("brk") || name.indexOf("brk") != -1) { return SYS_BRK; } if (name.equals("clone") || name.indexOf("fork") != -1) { return SYS_CLONE; } if (name.equals("execve") || name.indexOf("exec") != -1) { return SYS_EXECVE; } return 0; }
     
     // Syscalls Handler
     // |
@@ -2530,7 +2559,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         int savedPC = pc;
 
         switch (number) {
-            case SYS_FORK:
+            case SYS_CLONE:
                 handleFork();
                 break;
                 
@@ -2542,20 +2571,17 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                 handleRead();
                 break;
                 
-            case SYS_OPEN:
-                handleOpen();
+            case SYS_OPENAT:
+                handleOpenAt();
                 break;
                 
             case SYS_CLOSE:
                 handleClose();
                 break;
                 
-            case SYS_CREAT:
-                handleCreat();
-                break;
-                
-            case SYS_TIME:
-                handleTime();
+            case SYS_CLOCK_GETTIME:
+            case SYS_CLOCK_NANOSLEEP:
+                handleClockGettime();
                 break;
                 
             case SYS_CHDIR:
@@ -2563,6 +2589,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                 break;
                 
             case SYS_EXIT:
+            case SYS_EXIT_GROUP:
                 handleExit();
                 break;
                 
@@ -2590,11 +2617,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                 handleGetppid();
                 break;
                 
-            case SYS_GETUID32:
-                handleGetuid();
-                break;
-                
-            case SYS_GETEUID32:
+            case SYS_GETUID:
+            case SYS_GETEUID:
                 handleGetuid();
                 break;
                 
@@ -2602,16 +2626,12 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                 handleExecve();
                 break;
                 
-            case SYS_MKDIR:
-                handleMkdir();
+            case SYS_MKDIRAT:
+                handleMkdirat();
                 break;
                 
-            case SYS_RMDIR:
-                handleRmdir();
-                break;
-                
-            case SYS_STAT:
-                handleStat();
+            case SYS_NEWFSTATAT:
+                handleNewfstatat();
                 break;
                 
             case SYS_FSTAT:
@@ -2633,8 +2653,17 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             case SYS_LSEEK:
                 handleLseek();
                 break;
+            case SYS_READV:
+            case SYS_PREAD64:
+                handleRead(); // best-effort: treat as read(fd,buf,count)
+                break;
+            case SYS_WRITEV:
+            case SYS_PWRITE64:
+            case SYS_SENDFILE:
+                handleWrite();
+                break;
                 
-            case SYS_GETDENTS:
+            case SYS_GETDENTS64:
                 handleGetdents();
                 break;
                 
@@ -2642,12 +2671,12 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                 handleDup();
                 break;
                 
-            case SYS_DUP2:
+            case SYS_DUP3:
                 handleDup2();
                 break;
                 
-            case SYS_UNLINK:
-                handleUnlink();
+            case SYS_UNLINKAT:
+                handleUnlinkat();
                 break;
                 
             case SYS_MMAP:
@@ -2682,15 +2711,15 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                 handleFcntl();
                 break;
                 
-            case SYS_FTRUNCATE:
+            case 46: /* SYS_ftruncate (rv32) */
                 handleFtruncate();
                 break;
                 
-            case SYS_TRUNCATE:
+            case 45: /* SYS_truncate (rv32) */
                 handleTruncate();
                 break;
                 
-            case SYS_GETRLIMIT:
+            case SYS_PRLIMIT64:
                 handleGetrlimit();
                 break;
                 
@@ -2708,12 +2737,6 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                 break;
             case SYS_CONNECT:
                 handleConnect();
-                break;
-            case SYS_SEND:
-                handleSend();
-                break;
-            case SYS_RECV:
-                handleRecv();
                 break;
             case SYS_BIND:
                 handleBind();
@@ -2763,14 +2786,24 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             case SYS_NANOSLEEP:
                 handleNanosleep();
                 break;
-            case SYS_PIPE:
-                handlePipe();
+            case SYS_PIPE2:
+                handlePipe2();
                 break;
             case SYS_ALARM:
                 handleAlarm();
                 break;
-            case SYS_ACCESS:
-                handleAccess();
+            case SYS_GETRANDOM:
+                handleGetrandom();
+                break;
+            case SYS_WAIT4:
+                registers[REG_A0] = -10; // ECHILD
+                break;
+            case SYS_STATX:
+                registers[REG_A0] = -38; // ENOSYS
+                break;
+            case SYS_FACCESSAT:
+            case SYS_FACCESSAT2:
+                handleFaccessat();
                 break;
             case SYS_UMASK:
                 registers[REG_A0] = processUmask;
@@ -2782,27 +2815,14 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             case SYS_GETRUSAGE:
                 handleGetrusage();
                 break;
-            case SYS_READLINK:
-                handleReadlink();
+            case SYS_READLINKAT:
+                handleReadlinkat();
                 break;
-            case SYS_GETGID32:
+            case SYS_GETGID:
+            case SYS_GETEGID:
                 registers[REG_A0] = 0;
                 break;
-            case SYS_GETEGID32:
-                registers[REG_A0] = 0;
-                break;
-            case SYS_SETHOSTNAME:
-                handleSethostname();
-                break;
-            case SYS_GETHOSTNAME:
-                handleGethostname();
-                break;
-            case SYS_SELECT:
-                handleSelect();
-                break;
-            case SYS_POLL:
-                handlePoll();
-                break;
+
             case SYS_FSYNC:
                 handleFsync();
                 break;
@@ -3204,19 +3224,17 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     // |
     // | File System
     // | (Directories)
-    private void handleMkdir() {
-        int pathAddr = registers[REG_A0], mode = registers[REG_A1];
+    private void handleMkdirat() {
+        // mkdirat(dirfd, path, mode)
+        int dirfd = registers[REG_A0];
+        int pathAddr = registers[REG_A1], mode = registers[REG_A2];
 
-        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -1; return; }
-
-        StringBuffer pathBuf = new StringBuffer();
-        int i = 0;
-        while (pathAddr + i < memory.length && memory[pathAddr + i] != 0 && i < 256) { pathBuf.append((char)(memory[pathAddr + i] & 0xFF)); i++; }
-        String path = pathBuf.toString();
-
-        if (path.startsWith("/mnt/")) {
+        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -14; return; }
+        String path = resolveAtPath(dirfd, readGuestCString(pathAddr, 256));
+        String full = midlet.joinpath(path, scope);
+        if (full.startsWith("/mnt/")) {
             try {
-                FileConnection conn = (FileConnection) Connector.open("file:///" + path.substring(5), Connector.READ_WRITE);
+                FileConnection conn = (FileConnection) Connector.open("file:///" + full.substring(5), Connector.READ_WRITE);
                 if (conn.exists()) {
                     conn.close();
                     registers[REG_A0] = -17; // EEXIST
@@ -3433,14 +3451,142 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         registers[REG_A0] = newfd;
     }
     // | (Operations)
-    private void handleCreat() {
-        // creat(path, mode) is equivalent to open(path, O_CREAT | O_WRONLY | O_TRUNC, mode)
-        int pathAddr = registers[REG_A0], mode = registers[REG_A1];
-        
-        registers[REG_A1] = O_CREAT | O_WRONLY | O_TRUNC;
-        registers[REG_A2] = mode;
-        
-        handleOpen();
+    private void handleOpenAt() {
+        // openat(dirfd, path, flags, mode) - Linux generic syscall
+        int dirfd = registers[REG_A0];
+        int pathAddr = registers[REG_A1], flags = registers[REG_A2], mode = registers[REG_A3];
+        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -14; return; }
+        String path = readGuestCString(pathAddr, 256);
+        if (path.length() == 0) { registers[REG_A0] = -2; return; }
+        String resolved = path;
+        if (path.charAt(0) != '/') {
+            if (dirfd == -100) { // AT_FDCWD
+                resolved = path;
+            } else {
+                Integer fdKey = new Integer(dirfd);
+                Object obj = fileDescriptors.get(fdKey);
+                String base = null;
+                if (obj instanceof String) base = (String) obj;
+                else {
+                    String pathKey = dirfd + ":path";
+                    if (fileDescriptors.containsKey(pathKey)) base = (String) fileDescriptors.get(pathKey);
+                }
+                if (base != null) { resolved = base + (base.endsWith("/") ? "" : "/") + path; }
+                else { resolved = path; }
+            }
+        }
+        // store resolved path in a temp guest buffer on stack is not safe; pass via scope temp
+        // Instead, write path into memory at a scratch location? Simpler: use a Java-side open helper.
+        registers[REG_A0] = openPath(resolved, flags, mode);
+    }
+    private void handleNewfstatat() {
+        // newfstatat(dirfd, path, statbuf, flags)
+        int dirfd = registers[REG_A0];
+        int pathAddr = registers[REG_A1];
+        int statbuf = registers[REG_A2];
+        int flags = registers[REG_A3];
+        if (pathAddr == 0) { registers[REG_A0] = -14; return; }
+        String path = readGuestCString(pathAddr, 256);
+        // AT_EMPTY_PATH (0x1000) with empty path => fstat(dirfd)
+        if ((path == null || path.length() == 0) && (flags & 0x1000) != 0) {
+            registers[REG_A0] = dirfd; registers[REG_A1] = statbuf;
+            handleFstat();
+            return;
+        }
+        String resolved = path;
+        if (path != null && path.length() > 0 && path.charAt(0) != '/' && dirfd != -100) {
+            Integer fdKey = new Integer(dirfd);
+            Object obj = fileDescriptors.get(fdKey);
+            String base = (obj instanceof String) ? (String) obj : null;
+            if (base != null) resolved = base + (base.endsWith("/") ? "" : "/") + path;
+        }
+        // stage as stat(path, buf): a0=pathPtr (we need to fake by writing resolved into memory?)
+        // easiest: implement inline stat by path string
+        doStatPath(resolved, statbuf);
+    }
+    private void doStatPath(String path, int statbufAddr) {
+        if (statbufAddr < 0 || statbufAddr >= memory.length) { registers[REG_A0] = -14; return; }
+        for (int i = 0; i < 144 && statbufAddr + i < memory.length; i++) { memory[statbufAddr + i] = 0; }
+        int st_mode = 0;
+        boolean isDir = isElfDirectory(path);
+        if (isDir) { st_mode = S_IFDIR | S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH; }
+        else { st_mode = 0100644; }
+        writeIntLE(memory, statbufAddr + 0, 1);   // st_dev
+        writeIntLE(memory, statbufAddr + 4, 1);   // st_ino
+        writeIntLE(memory, statbufAddr + 8, st_mode);
+        writeIntLE(memory, statbufAddr + 12, 1);  // st_nlink
+        writeIntLE(memory, statbufAddr + 16, 0);  // st_uid
+        writeIntLE(memory, statbufAddr + 20, 0);  // st_gid
+        int st_size = 0;
+        if (!isDir) {
+            try { InputStream is = midlet.getInputStream(path, scope); if (is != null) { int a = is.available(); if (a > 0) st_size = a; is.close(); } } catch (Exception e) { }
+        }
+        writeIntLE(memory, statbufAddr + 32, st_size);
+        writeIntLE(memory, statbufAddr + 36, 4096);
+        writeIntLE(memory, statbufAddr + 44, (st_size + 511) / 512);
+        registers[REG_A0] = 0;
+    }
+    private void handlePipe2() {
+        // pipe2(pipefd[2], flags) - flags ignored
+        int pipefd = registers[REG_A0];
+        handlePipe(); // handlePipe reads a0 as pipefd
+        // handlePipe already uses registers[REG_A0] for addr and sets return
+    }
+    private void handlePselect6() { registers[REG_A0] = 0; }
+    private void handlePpoll() { registers[REG_A0] = 0; }
+
+    private int openPath(String path, int flags, int mode) {
+        try {
+            int accmode = flags & (O_RDONLY | O_WRONLY | O_RDWR);
+            boolean forReading = accmode == O_RDONLY || accmode == O_RDWR,
+                    forWriting = accmode == O_WRONLY || accmode == O_RDWR,
+                    create = (flags & O_CREAT) != 0, append = (flags & O_APPEND) != 0,
+                    truncate = (flags & O_TRUNC) != 0, isDirectory = (flags & O_DIRECTORY) != 0;
+
+            String fullPath = midlet.joinpath(path, scope);
+            if (isDirectory) {
+                boolean isDir = false;
+                String dir = fullPath;
+                while (dir.length() > 1 && dir.endsWith("/")) { dir = dir.substring(0, dir.length() - 1); }
+                if (dir.equals("/") || dir.equals("/home") || dir.equals("/tmp") || dir.equals("/bin") || dir.equals("/etc") || dir.equals("/lib") || dir.equals("/boot") || dir.equals("/dev")) { isDir = true; }
+                else if (dir.equals("/proc") || dir.startsWith("/proc/")) { isDir = true; }
+                else if (dir.equals("/mnt")) { isDir = true; }
+                else if (dir.startsWith("/mnt/")) {
+                    try { FileConnection conn = (FileConnection) Connector.open("file:///" + dir.substring(5), Connector.READ); isDir = conn.exists() && conn.isDirectory(); conn.close(); } catch (Exception e) { isDir = false; }
+                }
+                else if (midlet.vfsDirIndex(dir) != -1 || midlet.isHomeDirectory(dir)) { isDir = true; }
+                else if (midlet.fs.containsKey(fullPath) || midlet.fs.containsKey(dir + "/")) { isDir = true; }
+                if (isDir) {
+                    Integer fd = new Integer(nextFd++);
+                    String stored = dir.equals("/") ? "/" : dir + "/";
+                    fileDescriptors.put(fd, stored);
+                    return fd.intValue();
+                }
+                return -20;
+            }
+            if (forReading) {
+                InputStream is = midlet.getInputStream(fullPath, scope);
+                if (is != null) { Integer fd = new Integer(nextFd++); fileDescriptors.put(fd, is); return fd.intValue(); }
+                else if (create) {
+                    midlet.write(fullPath, "", id, scope);
+                    InputStream is2 = midlet.getInputStream(fullPath, scope);
+                    if (is2 != null) { Integer fd = new Integer(nextFd++); fileDescriptors.put(fd, is2); return fd.intValue(); }
+                    return -1;
+                } else { return -2; }
+            } else if (forWriting) {
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                if (append && !truncate) {
+                    InputStream existing = midlet.getInputStream(fullPath, scope);
+                    if (existing != null) { int b; while ((b = existing.read()) != -1) { baos.write(b); } existing.close(); }
+                }
+                Integer fd = new Integer(nextFd++);
+                fileDescriptors.put(fd, baos);
+                fileDescriptors.put(fd + ":path", fullPath);
+                fileDescriptors.put(fd + ":mode", "write");
+                return fd.intValue();
+            }
+            return -22;
+        } catch (Exception e) { return -1; }
     }
     private void handleOpen() {
         int pathAddr = registers[REG_A0], flags = registers[REG_A1], mode = registers[REG_A2];
@@ -3588,7 +3734,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         } else { registers[REG_A0] = -1; }
     }
     // |
-    // | Pipe (SYS_PIPE) - in-process FIFO backed by the fd table
+    // | Pipe (SYS_PIPE2) - in-process FIFO backed by the fd table
     private static class PipeBuffer {
         private byte[] buf = new byte[1024];
         private int count = 0, read = 0;
@@ -3661,10 +3807,13 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         } catch (Exception e) { }
         return false;
     }
-    private void handleAccess() {
-        int pathAddr = registers[REG_A0], mode = registers[REG_A1];
-        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -1; return; }
-        String path = readGuestCString(pathAddr, 256);
+    private void handleFaccessat() {
+        // faccessat(dirfd, path, mode, flags) / faccessat2
+        int dirfd = registers[REG_A0];
+        int pathAddr = registers[REG_A1];
+        int mode = registers[REG_A2];
+        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -14; return; }
+        String path = resolveAtPath(dirfd, readGuestCString(pathAddr, 256));
         if (guestPathExists(midlet.joinpath(path, scope))) { registers[REG_A0] = 0; }
         else { registers[REG_A0] = -2; } // ENOENT
     }
@@ -3685,12 +3834,32 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         for (int i = 0; i < 144; i++) { memory[usage + i] = 0; }
         registers[REG_A0] = 0;
     }
-    private void handleReadlink() {
-        int pathAddr = registers[REG_A0];
-        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -1; return; }
-        String path = readGuestCString(pathAddr, 256);
+    private void handleReadlinkat() {
+        // readlinkat(dirfd, path, buf, bufsiz)
+        int dirfd = registers[REG_A0];
+        int pathAddr = registers[REG_A1];
+        int buf = registers[REG_A2];
+        int bufsiz = registers[REG_A3];
+        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -14; return; }
+        String path = resolveAtPath(dirfd, readGuestCString(pathAddr, 256));
         if (guestPathExists(midlet.joinpath(path, scope))) { registers[REG_A0] = -22; } // EINVAL: not a symlink
         else { registers[REG_A0] = -2; } // ENOENT
+    }
+    private void handleClockGettime() {
+        int clk = registers[REG_A0];
+        int tp = registers[REG_A1];
+        long ms = System.currentTimeMillis();
+        int sec = (int)(ms / 1000L);
+        int nsec = (int)((ms % 1000L) * 1000000L);
+        if (tp >= 0 && tp + 8 <= memory.length) { writeIntLE(memory, tp, sec); writeIntLE(memory, tp + 4, nsec); registers[REG_A0] = 0; }
+        else { registers[REG_A0] = -14; }
+    }
+    private void handleGetrandom() {
+        int buf = registers[REG_A0], buflen = registers[REG_A1], flags = registers[REG_A2];
+        if (buf < 0 || buf + buflen > memory.length) { registers[REG_A0] = -14; return; }
+        java.util.Random r = new java.util.Random(System.currentTimeMillis());
+        for (int i = 0; i < buflen; i++) { memory[buf + i] = (byte) r.nextInt(256); }
+        registers[REG_A0] = buflen;
     }
     private void handleSethostname() {
         int nameAddr = registers[REG_A0], len = registers[REG_A1];
@@ -3713,29 +3882,56 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     // Same resolution as the Lua side: /etc/hostname when the user set one,
     // otherwise the machine name the desktop shim publishes.
     private String readHostName() { return midlet.hostName(scope); }
-    private void handleUnlink() {
-        int pathAddr = registers[REG_A0];
-        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -1; return; }
-        
-        StringBuffer pathBuf = new StringBuffer();
-        int i = 0;
-        while (pathAddr + i < memory.length && memory[pathAddr + i] != 0 && i < 256) {
-            pathBuf.append((char)(memory[pathAddr + i] & 0xFF));
-            i++;
+    private void handleUnlinkat() {
+        // unlinkat(dirfd, path, flags) - flags&AT_REMOVEDIR => rmdir
+        int dirfd = registers[REG_A0];
+        int pathAddr = registers[REG_A1];
+        int flags = registers[REG_A2];
+        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -14; return; }
+        String path = readGuestCString(pathAddr, 256);
+        String resolved = resolveAtPath(dirfd, path);
+        if ((flags & 0x200) != 0) { // AT_REMOVEDIR
+            // rmdir
+            registers[REG_A0] = 0;
+            // emulate rmdir on resolved path
+            String p = midlet.joinpath(resolved, scope);
+            if (p.startsWith("/mnt/")) {
+                try {
+                    FileConnection conn = (FileConnection) Connector.open("file:///" + p.substring(5), Connector.READ_WRITE);
+                    if (!conn.exists()) { conn.close(); registers[REG_A0] = -2; return; }
+                    if (!conn.isDirectory()) { conn.close(); registers[REG_A0] = -20; return; }
+                    Enumeration list = conn.list();
+                    if (list != null && list.hasMoreElements()) { conn.close(); registers[REG_A0] = -39; return; }
+                    conn.delete(); conn.close(); registers[REG_A0] = 0;
+                } catch (Exception e) { registers[REG_A0] = -1; }
+            } else { registers[REG_A0] = -38; }
+            return;
         }
-        String path = pathBuf.toString();
-
-        int result = midlet.deleteFile(path, id, scope);
-        
-        // Convert OpenTTY return code to errno
+        int result = midlet.deleteFile(resolved, id, scope);
         switch (result) {
-            case 0:  registers[REG_A0] = 0; break; // Success
-            case 2:  registers[REG_A0] = -22; break; // EINVAL
-            case 5:  registers[REG_A0] = -2; break; // ENOENT
-            case 13: registers[REG_A0] = -13; break; // EACCES
-            case 127: registers[REG_A0] = -2; break; // ENOENT
-            default: registers[REG_A0] = -1; break; // EPERM
+            case 0:  registers[REG_A0] = 0; break;
+            case 2:  registers[REG_A0] = -22; break;
+            case 5:  registers[REG_A0] = -2; break;
+            case 13: registers[REG_A0] = -13; break;
+            case 127: registers[REG_A0] = -2; break;
+            default: registers[REG_A0] = -1; break;
         }
+    }
+    private String resolveAtPath(int dirfd, String path) {
+        if (path == null) return "";
+        if (path.length() == 0) return path;
+        if (path.charAt(0) == '/') return path;
+        if (dirfd == -100) return path; // AT_FDCWD -> joinpath handles PWD
+        Integer fdKey = new Integer(dirfd);
+        Object obj = fileDescriptors.get(fdKey);
+        String base = null;
+        if (obj instanceof String) base = (String) obj;
+        else {
+            String pathKey = dirfd + ":path";
+            if (fileDescriptors.containsKey(pathKey)) base = (String) fileDescriptors.get(pathKey);
+        }
+        if (base != null) return base + (base.endsWith("/") ? "" : "/") + path;
+        return path;
     }
     // |
     private void handleRead() {
