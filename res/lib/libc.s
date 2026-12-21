@@ -113,6 +113,10 @@
 .equ LIB_UI_SET_FONT,      LIB_BASE + 95
 .equ LIB_UI_SET_LAYOUT,    LIB_BASE + 96
 .equ LIB_UI_SHOW_ALERT,    LIB_BASE + 97
+.equ LIB_HTTP,             LIB_BASE + 98
+.equ LIB_GETUID,           LIB_BASE + 99
+.equ LIB_COPY,             LIB_BASE + 100
+.equ LIB_GETPROP,          LIB_BASE + 101
 
 # ============================================================
 # _start - Entry point (matches the emulator CRT layout):
@@ -189,6 +193,7 @@ LIBWRAP LIB_FREE,        free
 
 # ---- misc ----------------------------------------------------
 LIBWRAP LIB_GETPID,      getpid
+LIBWRAP LIB_GETUID,      getuid
 LIBWRAP LIB_GC,          gc
 LIBWRAP LIB_MEM_FREE,    mem_free
 LIBWRAP LIB_MEM_TOTAL,   mem_total
@@ -244,6 +249,9 @@ LIBWRAP LIB_PROC_WAITPID,    opentty_waitpid
 LIBWRAP LIB_PROC_SHELL,      opentty_shell
 LIBWRAP LIB_PROC_GETENV,     opentty_getenv
 LIBWRAP LIB_PROC_EXPAND_ENV, opentty_expand_env
+LIBWRAP LIB_HTTP,            opentty_http
+LIBWRAP LIB_COPY,            opentty_copy
+LIBWRAP LIB_GETPROP,         opentty_getprop
 LIBWRAP LIB_SOCKET_READER_START, opentty_socket_reader_start
 LIBWRAP LIB_SOCKET_READER_STOP,  opentty_socket_reader_stop
 

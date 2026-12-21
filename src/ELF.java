@@ -182,7 +182,9 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         LIB_UI_GET_LABEL = LIB_BASE + 90, LIB_UI_DELETE = LIB_BASE + 91,
         LIB_UI_INSERT_TEXT = LIB_BASE + 92, LIB_UI_SIZE = LIB_BASE + 93,
         LIB_UI_LIST_SELECTED = LIB_BASE + 94, LIB_UI_SET_FONT = LIB_BASE + 95,
-        LIB_UI_SET_LAYOUT = LIB_BASE + 96, LIB_UI_SHOW_ALERT = LIB_BASE + 97;
+        LIB_UI_SET_LAYOUT = LIB_BASE + 96, LIB_UI_SHOW_ALERT = LIB_BASE + 97,
+        LIB_HTTP = LIB_BASE + 98, LIB_GETUID = LIB_BASE + 99,
+        LIB_COPY = LIB_BASE + 100, LIB_GETPROP = LIB_BASE + 101;
 
     // Relocation types
     private static final int R_RISCV_NONE = 0, R_RISCV_32 = 1, R_RISCV_RELATIVE = 3, R_RISCV_COPY = 4, R_RISCV_JUMP_SLOT = 5, R_RISCV_GLOB_DAT = 6;
@@ -679,6 +681,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         libc.put("realloc",  new Integer(createLibraryStub(LIB_REALLOC)));
         libc.put("free",     new Integer(createLibraryStub(LIB_FREE)));
         libc.put("getpid",   new Integer(createLibraryStub(LIB_GETPID)));
+        libc.put("getuid",   new Integer(createLibraryStub(LIB_GETUID)));
 
         // Runtime helpers that C compilers (clang/gcc RV32IM) emit
         // implicitly for 32/64-bit division and memory blits.
@@ -715,6 +718,9 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         libc.put("opentty_expand_env", new Integer(createLibraryStub(LIB_PROC_EXPAND_ENV)));
         libc.put("opentty_socket_reader_start", new Integer(createLibraryStub(LIB_SOCKET_READER_START)));
         libc.put("opentty_socket_reader_stop", new Integer(createLibraryStub(LIB_SOCKET_READER_STOP)));
+        libc.put("opentty_http", new Integer(createLibraryStub(LIB_HTTP)));
+        libc.put("opentty_copy", new Integer(createLibraryStub(LIB_COPY)));
+        libc.put("opentty_getprop", new Integer(createLibraryStub(LIB_GETPROP)));
 
         // Extended string handling (qsort/bsearch live in res/lib/libc.s).
         libc.put("strstr",     new Integer(createLibraryStub(LIB_STRSTR)));
@@ -807,6 +813,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             case LIB_REALLOC - LIB_BASE: registers[REG_A0] = libcRealloc(registers[REG_A0], registers[REG_A1]); break;
             case LIB_FREE - LIB_BASE: libcFree(registers[REG_A0]); registers[REG_A0] = 0; break;
             case LIB_GETPID - LIB_BASE: { try { registers[REG_A0] = Integer.parseInt(pid); } catch (NumberFormatException e) { registers[REG_A0] = 1; } break; }
+            case LIB_GETUID - LIB_BASE: registers[REG_A0] = id; break;
             case LIB_UDIV32 - LIB_BASE: registers[REG_A0] = libcUdiv(registers[REG_A0], registers[REG_A1]); break;
             case LIB_SDIV32 - LIB_BASE: registers[REG_A0] = libcSdiv(registers[REG_A0], registers[REG_A1]); break;
             case LIB_UDIVMOD32 - LIB_BASE: libcUdivmod(registers[REG_A0], registers[REG_A1]); break;
@@ -843,6 +850,9 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             case LIB_MEM_USED - LIB_BASE: { Runtime r = Runtime.getRuntime(); registers[REG_A0] = (int) ((r.totalMemory() - r.freeMemory()) / 1024); break; }
             case LIB_SOCKET_READER_START - LIB_BASE: registers[REG_A0] = startSocketReader(registers[REG_A0], registers[REG_A1]); break;
             case LIB_SOCKET_READER_STOP - LIB_BASE: registers[REG_A0] = stopSocketReader(registers[REG_A0]); break;
+            case LIB_HTTP - LIB_BASE: registers[REG_A0] = libcHttp(registers[REG_A0], registers[REG_A1], registers[REG_A2], registers[REG_A3], getSyscallParam(4), getSyscallParam(5), getSyscallParam(6)); break;
+            case LIB_COPY - LIB_BASE: registers[REG_A0] = procCopy(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_GETPROP - LIB_BASE: registers[REG_A0] = procGetprop(registers[REG_A0], registers[REG_A1], registers[REG_A2]); break;
             case LIB_STRSTR - LIB_BASE: registers[REG_A0] = libcStrstr(registers[REG_A0], registers[REG_A1]); break;
             case LIB_STRRCHR - LIB_BASE: registers[REG_A0] = libcStrrchr(registers[REG_A0], registers[REG_A1]); break;
             case LIB_STRCASECMP - LIB_BASE: registers[REG_A0] = libcStrcasecmp(registers[REG_A0], registers[REG_A1], -1); break;
@@ -1099,6 +1109,95 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             Object result = shell.call(args);
             return result instanceof Double ? ((Double) result).intValue() : 0;
         } catch (Exception e) { return -1; }
+    }
+    private int procCopy(int srcPtr, int destPtr) {
+        if (srcPtr == 0 || destPtr == 0) { return -22; }
+        String src = uiString(srcPtr), dest = uiString(destPtr);
+        if (src.length() == 0 || dest.length() == 0) { return -22; }
+        InputStream is = null;
+        try {
+            is = midlet.getInputStream(src, scope);
+            if (is == null) { return 127; }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[1024];
+            int count;
+            while ((count = is.read(buffer)) != -1) { out.write(buffer, 0, count); }
+            is.close(); is = null;
+            return midlet.write(midlet.joinpath(dest, scope), out.toByteArray(), id, scope);
+        } catch (Exception e) {
+            return -1;
+        } finally {
+            if (is != null) { try { is.close(); } catch (Exception e) { } }
+        }
+    }
+    private int httpStatus = 0;
+    private static final int HTTP_BUFFER_SIZE = 16384;
+    private int procGetprop(int keyPtr, int buffer, int size) {
+        if (keyPtr == 0 || buffer == 0 || size <= 0) { return -22; }
+        String key = uiString(keyPtr);
+        if (key.length() == 0) { return -22; }
+        if (key.equals("/http.status")) {
+            String value = String.valueOf(httpStatus);
+            libcWriteCStringN(buffer, value, size);
+            return value.length();
+        }
+        String value = key.charAt(0) == '/' ? System.getProperty(key.substring(1)) : midlet.getAppProperty(key);
+        if (value == null || value.length() == 0) { return -1; }
+        libcWriteCStringN(buffer, value, size);
+        return value.length();
+    }
+    private int libcHttp(int methodPtr, int urlPtr, int bodyPtr, int bodyLen, int destPathPtr, int respBuf, int respCap) {
+        HttpConnection conn = null;
+        InputStream is = null;
+        ByteArrayOutputStream response = new ByteArrayOutputStream();
+        String method = uiString(methodPtr).toUpperCase();
+        String url = uiString(urlPtr);
+        if (method.length() == 0) { method = "GET"; }
+        if (url.length() == 0) { return -22; }
+        if (!url.startsWith("http://") && !url.startsWith("https://")) { url = "http://" + url; }
+        byte[] body = null;
+        if (bodyPtr != 0 && bodyLen > 0) {
+            body = new byte[bodyLen];
+            for (int i = 0; i < bodyLen; i++) {
+                int b = memByte(bodyPtr + i);
+                if (b < 0) { return -14; }
+                body[i] = (byte) b;
+            }
+        }
+        httpStatus = 0;
+        try {
+            conn = (HttpConnection) Connector.open(url);
+            conn.setRequestMethod(method);
+            if (body != null) {
+                conn.setRequestProperty("Content-Length", String.valueOf(bodyLen));
+                conn.setRequestProperty("Content-Type", "application/octet-stream");
+                OutputStream os = null;
+                try { os = conn.openOutputStream(); os.write(body); os.flush(); }
+                finally { if (os != null) { try { os.close(); } catch (Exception e) { } } }
+            }
+            httpStatus = conn.getResponseCode();
+            is = conn.openInputStream();
+            byte[] buffer = new byte[HTTP_BUFFER_SIZE];
+            int count;
+            while ((count = is.read(buffer)) != -1) { response.write(buffer, 0, count); }
+            byte[] data = response.toByteArray();
+            if (destPathPtr != 0) {
+                String dest = uiString(destPathPtr);
+                if (dest.length() == 0) { return -22; }
+                int result = midlet.write(midlet.joinpath(dest, scope), data, id, scope);
+                return result == 0 ? data.length : result;
+            }
+            if (respBuf == 0 || respCap <= 0) { return data.length; }
+            int n = Math.min(data.length, respCap - 1);
+            for (int i = 0; i < n && respBuf + i < memory.length; i++) { memory[respBuf + i] = data[i]; }
+            if (respBuf + n < memory.length) { memory[respBuf + n] = 0; }
+            return n;
+        } catch (Exception e) {
+            return -1;
+        } finally {
+            if (is != null) { try { is.close(); } catch (Exception e) { } }
+            if (conn != null) { try { conn.close(); } catch (Exception e) { } }
+        }
     }
     private int procGetenv(int keyPtr, int buffer, int size) {
         if (keyPtr == 0 || buffer == 0 || size <= 0) { return -22; }
