@@ -6,6 +6,7 @@ Copyright (C) 2026 - Mr. Lima
 [ Shell ]
 
 - `pkg install` now installs packages sequentially, one at a time, on the same interpreter; removed the multi-select package list UI and the background-thread/yield install path that could freeze the device.
+- `pkg list riscv` displays available packages to install that requires ELF emulator on environment
 
 [ Lua ]
 
