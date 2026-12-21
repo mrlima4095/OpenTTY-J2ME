@@ -12,7 +12,6 @@ It describes an OpenTTY guest ABI, not Linux, glibc, newlib, or generic RISC-V.
 - [C runtime rules](#c-runtime-rules)
 - [OpenTTY C library](#opentty-c-library)
 - [Files and console I/O](#files-and-console-io)
-- [HTTP and properties](#http-and-properties)
 - [Processes and environment](#processes-and-environment)
 - [LCDUI applications](#lcdui-applications)
 - [Dynamic libraries](#dynamic-libraries)
@@ -208,7 +207,6 @@ void *calloc(size_t count, size_t size);
 void *realloc(void *ptr, size_t size);
 void free(void *ptr);
 int getpid(void);
-int getuid(void);
 void exit(int status);
 void _exit(int status);
 void abort(void);
@@ -234,9 +232,6 @@ puts(copy);
 free(copy);
 ```
 
-`getpid` and `getuid` return the process id and user id. The uid is the same
-value used for VFS permission checks and reported by Lua's `os.getuid()`.
-
 ## Files and console I/O
 
 The standard runtime exposes a small OpenTTY file ABI:
@@ -247,12 +242,7 @@ int write(int fd, const void *buf, size_t count);
 int open(const char *path, int flags, int mode);
 int close(int fd);
 int brk(void *address);
-int opentty_copy(const char *src, const char *dest);
 ```
-
-`opentty_copy` copies one VFS path to another, the ELF equivalent of Lua's
-`io.copy(src, dest)` for paths. It returns `0` on success, `127` when the source
-does not exist, and a negative value on error.
 
 Use `O_RDONLY`, `O_WRONLY`, `O_RDWR`, `O_CREAT`, `O_TRUNC`, `O_APPEND`, and
 `O_DIRECTORY` from `opentty.h`. Paths are OpenTTY VFS paths and normal VFS
@@ -281,44 +271,6 @@ int main(void)
 
 Descriptors `1` and `2` are console output. `write(1, data, size)` is the
 low-level alternative to `printf`.
-
-## HTTP and properties
-
-```c
-int opentty_http(const char *method, const char *url, const void *body,
-                 int body_len, const char *dest_path, char *buffer, int size);
-int opentty_getprop(const char *key, char *buffer, int size);
-```
-
-`opentty_http` uses the MIDP `HttpConnection` and accepts any request method
-(`GET`, `POST`, `PUT`, `DELETE`, `HEAD`, `PATCH`, ...). A missing scheme is
-treated as `http://`; pass `body` and `body_len` for a request payload, and
-either a destination path (response saved like a download) or a caller buffer
-(NUL-terminated response). It returns the number of response bytes received (or
-the write error when `dest_path` fails), and a negative value on request error.
-This ABI has seven arguments because `a7` carries the library id.
-
-The response status is available immediately afterwards through the virtual
-property `/http.status`:
-
-```c
-char code[16];
-int len = opentty_getprop("/http.status", code, sizeof(code));
-printf("status=%s\n", len < 0 ? "?" : code);
-```
-
-`opentty_getprop` reads a MIDlet/JAD property such as `MIDlet-Version` when the
-key does not start with `/`, and a Java system property when it does (for
-example `/microedition.platform`). It returns the value length, or `-1` when
-unset.
-
-The `res/apps/src/http.c` sample wraps this API as a small command-line client:
-
-```sh
-http https://example.com/path
-http -X POST -d 'a=1' http://example.com/api
-http -o /tmp/page.html -i http://example.com/
-```
 
 ## Processes and environment
 

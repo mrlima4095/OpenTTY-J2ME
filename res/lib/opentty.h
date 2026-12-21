@@ -16,8 +16,6 @@ typedef unsigned char uint8_t;
 #define O_APPEND    1024
 #define O_DIRECTORY 0x10000
 
-/* Process user id, used by the VFS permission checks. */
-int getuid(void);
 int strlen(const char *s);
 char *strcpy(char *dst, const char *src);
 char *strncpy(char *dst, const char *src, size_t n);
@@ -172,24 +170,5 @@ int opentty_waitpid(int pid, int *status_out);
 int opentty_shell(const char *command);
 int opentty_getenv(const char *key, char *buffer, size_t size);
 int opentty_expand_env(const char *text, char *buffer, size_t size);
-
-/* HTTP/HTTPS via the MIDP HttpConnection. `method` may be GET/POST/PUT/DELETE/
- * HEAD/PATCH/...; `body`/`body_len` are the request body (NULL/0 = none);
- * `dest_path`, when set, receives the response body like `io.copy(stream, dest)`;
- * otherwise the response is copied to `buffer` (NUL-terminated). Returns bytes
- * received (>=0), or a write error from the destination path, or <0. The HTTP
- * status can be read with `opentty_getprop` key
- * "/http.status" right after the call. */
-int opentty_http(const char *method, const char *url, const void *body, int body_len,
-                 const char *dest_path, char *buffer, int size);
-
-/* Copy source path to destination path, like Lua `io.copy` for file paths.
- * Returns 0 on success, 127 when the source is missing, negative on error. */
-int opentty_copy(const char *src, const char *dest);
-
-/* Property lookup. A key starting with '/' reads System.getProperty(key + 1);
- * otherwise it reads the MIDlet/JAD property via getAppProperty(key). Returns
- * the value length, or -1 when unset. */
-int opentty_getprop(const char *key, char *buffer, int size);
 
 #endif
