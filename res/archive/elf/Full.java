@@ -7,7 +7,7 @@ import java.util.*;
 import java.io.*;
 // |
 // ELF RISC-V 32 Emulator (RV32IM)
-public class ELF implements CommandListener {
+public class ELF implements CommandListener, ItemCommandListener, ItemStateListener {
     private static final boolean LITE_EDITION = false;
 
     public static boolean isLiteEdition() { return LITE_EDITION; }
@@ -19,7 +19,7 @@ public class ELF implements CommandListener {
     private String pid;
     private int id = 1000;
     
-    // Memória e registradores
+    // Memory and registers
     private byte[] memory;
     private int[] registers;
     private int[] signalHandlers;
@@ -28,8 +28,13 @@ public class ELF implements CommandListener {
     private int stackPointer;
     
     // File descriptors
-    private Hashtable fileDescriptors, socketDescriptors;
+    private Hashtable fileDescriptors, socketDescriptors, socketReaders;
     private int nextFd;
+
+    // Process attributes (for umask, hostname and alarm syscalls)
+    private int processUmask = 0022;
+    private String hostName = null; // null = seed from /etc/hostname on first use (like a real system)
+    private int alarmLeft = 0;
 
     private Hashtable jmpBufs;
     private int nextJmpBufId;
@@ -45,9 +50,11 @@ public class ELF implements CommandListener {
     private Hashtable copyRelocs, libSymSizes; 
     private int pltGotAddr, dynamicSectionAddr, gotBase;
 
-    // heap do stdlib (malloc/calloc/realloc/free): allocador first-fit com
-    // blocos escritos na RAM do guest: { int size; int next; ...payload }
-    private int libcHeapFree, libcHeapTop, libcHeapRegionEnd;
+    // stdlib heap (malloc/calloc/realloc/free): first-fit allocator with
+    // blocks written into guest RAM: { int size; int next; ...payload }
+    private int libcHeapFree, libcHeapTop, libcHeapRegionEnd, libcHeapRegionStart;
+    // Only print the "raise the guest RAM" hint once per process.
+    private boolean memoryWarningShown;
 
     // LCDUI guest objects live in Java; the guest accesses them through handles.
     private Hashtable uiObjects, uiHandles;
@@ -56,10 +63,10 @@ public class ELF implements CommandListener {
     private boolean uiWaiting, cleaned;
 
     
-    // Constantes ELF
+    // ELF constants
     private static final int EI_NIDENT = 16, ELFCLASS32 = 1, ELFDATA2LSB = 1, EM_RISCV = 243, ET_EXEC = 2, ET_DYN = 3, PT_LOAD = 1, PT_DYNAMIC = 2, PT_INTERP = 3, PT_NOTE = 4;
     
-    // Constantes de Registradores RISC-V (a0-a7 = x10-x17; a7 carrega o numero de syscall)
+    // RISC-V register constants (a0-a7 = x10-x17; a7 carries the syscall number)
     private static final int REG_A0 = 10, REG_A1 = 11, REG_A2 = 12, REG_A3 = 13, REG_A7 = 17;
     private static final int REG_SP = 2, REG_LR = 1, REG_PC = 31;
     
@@ -68,45 +75,74 @@ public class ELF implements CommandListener {
         RV_OP_BRANCH = 0x63, RV_OP_LOAD = 0x03, RV_OP_STORE = 0x23, RV_OP_OPIMM = 0x13, RV_OP_OP = 0x33,
         RV_OP_MISCMEM = 0x0F, RV_OP_SYSTEM = 0x73;
     
-    // Syscalls do kernel (numeros EABI do emulador)
-    private static final int SYS_EXIT = 1, SYS_FORK = 2, SYS_READ = 3, SYS_WRITE = 4, SYS_OPEN = 5, SYS_CLOSE = 6, SYS_CREAT = 8, SYS_UNLINK = 10, SYS_EXECVE = 11, SYS_CHDIR = 12, SYS_TIME = 13, SYS_LSEEK = 19, SYS_GETPID = 20, SYS_KILL = 37, SYS_MKDIR = 39, SYS_RMDIR = 40, SYS_DUP = 41, SYS_PIPE = 42, SYS_IOCTL = 54, SYS_FCNTL = 55, SYS_SIGNAL = 48, SYS_DUP2 = 63, SYS_GETPPID = 64, SYS_SIGACTION = 67, SYS_BRK = 45, SYS_TRUNCATE = 92, SYS_FTRUNCATE = 93, SYS_SETJMP = 96, SYS_LONGJMP = 97, SYS_FSYNC = 118, SYS_SIGRETURN = 119, SYS_UNAME = 122, SYS_MPROTECT = 125, SYS_SIGPROCMASK = 126, SYS_STAT = 106, SYS_FSTAT = 108, SYS_GETTIMEOFDAY = 78, SYS_GETPRIORITY = 140, SYS_SETPRIORITY = 141, SYS_SELECT = 142, SYS_SCHED_YIELD = 158, SYS_NANOSLEEP = 162, SYS_MREMAP = 163, SYS_POLL = 168, SYS_MUNMAP = 91, SYS_GETRLIMIT = 191, SYS_MMAP = 192, SYS_GETCWD = 183, SYS_GETUID32 = 199, SYS_GETEUID32 = 201, SYS_GETDENTS = 217, SYS_GETTID = 224, SYS_FUTEX = 240, SYS_SOCKET = 281, SYS_BIND = 282, SYS_CONNECT = 283, SYS_LISTEN = 284, SYS_ACCEPT = 285, SYS_GETSOCKNAME = 286, SYS_GETPEERNAME = 287, SYS_SEND = 289, SYS_SENDTO = 290, SYS_RECV = 291, SYS_RECVFROM = 292, SYS_SHUTDOWN = 293, SYS_SETSOCKOPT = 294, SYS_GETSOCKOPT = 295, SYS_SYSCALL = 0;
+    // Kernel syscalls (Linux RISC-V / asm-generic unistd.h numbering).
+    // Calling convention stays RISC-V: ecall, a7=nr, a0-a5=args, ret in a0.
+    private static final int SYS_GETCWD = 17, SYS_DUP = 23, SYS_DUP3 = 24, SYS_FCNTL = 25,
+        SYS_IOCTL = 29, SYS_MKDIRAT = 34, SYS_UNLINKAT = 35, SYS_LINKAT = 37, SYS_UMOUNT2 = 39,
+        SYS_MOUNT = 40, SYS_STATFS = 43, SYS_FACCESSAT = 48, SYS_CHDIR = 49, SYS_FCHDIR = 50, SYS_OPENAT = 56,
+        SYS_CLOSE = 57, SYS_PIPE2 = 59, SYS_GETDENTS64 = 61, SYS_LSEEK = 62, SYS_READ = 63,
+        SYS_WRITE = 64, SYS_READV = 65, SYS_WRITEV = 66, SYS_PREAD64 = 67, SYS_PWRITE64 = 68,
+        SYS_SENDFILE = 71, SYS_PSELECT6 = 72, SYS_PPOLL = 73, SYS_READLINKAT = 78,
+        SYS_NEWFSTATAT = 79, SYS_FSTAT = 80, SYS_FSYNC = 82, SYS_EXIT = 93, SYS_EXIT_GROUP = 94,
+        SYS_SET_TID_ADDRESS = 96, SYS_FUTEX = 98, SYS_NANOSLEEP = 101, SYS_GETITIMER = 102,
+        SYS_SETITIMER = 103, SYS_CLOCK_GETTIME = 113, SYS_CLOCK_NANOSLEEP = 115, SYS_SYSLOG = 116,
+        SYS_SCHED_YIELD = 124, SYS_KILL = 129, SYS_TKILL = 130, SYS_TGKILL = 131,
+        SYS_RT_SIGACTION = 134, SYS_RT_SIGPROCMASK = 135, SYS_RT_SIGRETURN = 139,
+        SYS_SETPRIORITY = 140, SYS_GETPRIORITY = 141, SYS_REBOOT = 142, SYS_SETREGID = 143,
+        SYS_SETGID = 144, SYS_SETREUID = 145, SYS_SETUID = 146, SYS_SETRESUID = 147,
+        SYS_TIMES = 153, SYS_SETPGID = 154, SYS_GETPGID = 155, SYS_GETSID = 156, SYS_SETSID = 157,
+        SYS_UNAME = 160, SYS_SETHOSTNAME = 161, SYS_GETRUSAGE = 165, SYS_UMASK = 166,
+        SYS_GETTIMEOFDAY = 169, SYS_GETPID = 172, SYS_GETPPID = 173, SYS_GETUID = 174,
+        SYS_GETEUID = 175, SYS_GETGID = 176, SYS_GETEGID = 177, SYS_GETTID = 178, SYS_SYSINFO = 179,
+        SYS_SOCKET = 198, SYS_SOCKETPAIR = 199, SYS_BIND = 200, SYS_LISTEN = 201, SYS_ACCEPT = 202,
+        SYS_CONNECT = 203, SYS_GETSOCKNAME = 204, SYS_GETPEERNAME = 205, SYS_SENDTO = 206,
+        SYS_RECVFROM = 207, SYS_SETSOCKOPT = 208, SYS_GETSOCKOPT = 209, SYS_SHUTDOWN = 210,
+        SYS_SENDMSG = 211, SYS_RECVMSG = 212, SYS_BRK = 214, SYS_MUNMAP = 215, SYS_MREMAP = 216,
+        SYS_CLONE = 220, SYS_EXECVE = 221, SYS_MMAP = 222, SYS_FADVISE64 = 223, SYS_MPROTECT = 226,
+        SYS_MSYNC = 227, SYS_MADVISE = 233, SYS_ACCEPT4 = 242, SYS_WAIT4 = 260, SYS_PRLIMIT64 = 261,
+        SYS_GETRANDOM = 278, SYS_STATX = 291, SYS_FACCESSAT2 = 439,
+        // OpenTTY-private extensions (kept out of the Linux range)
+        SYS_SETJMP = 4000, SYS_LONGJMP = 4001, SYS_SIGNAL = 4002, SYS_ALARM = 4003, SYS_SYSCALL = 0;
+    // Compatibility aliases used by existing handlers.
+    private static final int SYS_GETUID32 = SYS_GETUID, SYS_GETEUID32 = SYS_GETEUID, SYS_GETGID32 = SYS_GETGID, SYS_GETEGID32 = SYS_GETEGID;
+    private static final int SYS_SIGACTION = SYS_RT_SIGACTION, SYS_SIGPROCMASK = SYS_RT_SIGPROCMASK, SYS_SIGRETURN = SYS_RT_SIGRETURN;
     
-    // Constantes para socket
+    // Socket constants
     private static final int SOCK_STREAM = 1, SOCK_DGRAM = 2, AF_INET = 2, IPPROTO_TCP = 6, IPPROTO_UDP = 17;
 
-    // Soluções de socket (level para setsockopt/getsockopt)
+    // Socket option levels (level for setsockopt/getsockopt)
     private static final int SOL_SOCKET = 1, SOL_IP = 0;
 
-    // Opções de socket
+    // Socket options
     private static final int TCP_NODELAY = 1, SO_REUSEADDR = 2, SO_TYPE = 3, SO_ERROR = 4, SO_DONTROUTE = 5, SO_BROADCAST = 6, SO_SNDBUF = 7, SO_RCVBUF = 8, SO_KEEPALIVE = 9, SO_OOBINLINE = 10, SO_LINGER = 13;
 
-    // Erros de rede adicionais
+    // Additional network errors
     private static final int ENOTSOCK = 88, ENOPROTOOPT = 92, EADDRINUSE = 98, EADDRNOTAVAIL = 99, EISCONN = 106;
 
-    // Constantes para sinal
+    // Signal constants
     private static final int SIG_ERR = -1, SIG_DFL = 0, SIG_IGN = 1, SIGINT = 2, SIGKILL = 9, SIGSEGV = 11, SIGPIPE = 13, SIGTERM = 15, SIGCHLD = 17, SIGCONT = 18, SIGSTOP = 19, NSIG = 32;
 
-    // Adicionar constantes para flags de ioctl (simplificadas)
+    // Add constants for ioctl flags (simplified)
     private static final int TCGETS = 0x5401, TCSETS = 0x5402, TIOCGWINSZ = 0x5413, TIOCSWINSZ = 0x5414, FIONREAD = 0x541B;
 
-    // Adicionar constantes para mode de mkdir
-    private static final int S_IRWXU = 0700, S_IRUSR = 0400, S_IWUSR = 0200, S_IXUSR = 0100, S_IRWXG = 0070, S_IRGRP = 0040, S_IWGRP = 0020, S_IXGRP = 0010, S_IRWXO = 0007, S_IROTH = 0004, S_IWOTH = 0002, S_IXOTH = 0001, S_IFDIR = 0040000;
+    // Add constants for mkdir mode
+    private static final int S_IRWXU = 0700, S_IRUSR = 0400, S_IWUSR = 0200, S_IXUSR = 0100, S_IRWXG = 0070, S_IRGRP = 0040, S_IWGRP = 0020, S_IXGRP = 0010, S_IRWXO = 0007, S_IROTH = 0004, S_IWOTH = 0002, S_IXOTH = 0001, S_IFDIR = 0040000, S_IFIFO = 0010000;
     
-    // Adicionar constante para SEEK
+    // Add constant for SEEK
     private static final int SEEK_SET = 0, SEEK_CUR = 1, SEEK_END = 2;
 
-    // Flags de open
+    // open flags
     private static final int O_RDONLY = 0, O_WRONLY = 1, O_RDWR = 2, O_CREAT = 64, O_TRUNC = 512, O_APPEND = 1024, O_DIRECTORY = 0x10000;
     
     // Flags mmap
     private static final int PROT_NONE = 0, PROT_READ = 1, PROT_WRITE = 2, PROT_EXEC = 4, MAP_SHARED = 1, MAP_PRIVATE = 2, MAP_FIXED = 16, MAP_ANONYMOUS = 32;
 
-    // Dynamic linking constants - adicione com as outras constantes ELF
+    // Dynamic linking constants - added with the other ELF constants
     private static final int DT_NULL = 0, DT_NEEDED = 1, DT_PLTRELSZ = 2, DT_PLTGOT = 3, DT_HASH = 4, DT_STRTAB = 5, DT_SYMTAB = 6, DT_RELA = 7, DT_RELASZ = 8, DT_RELAENT = 9, DT_STRSZ = 10, DT_SYMENT = 11, DT_INIT = 12, DT_FINI = 13, DT_SONAME = 14, DT_RPATH = 15, DT_SYMBOLIC = 16, DT_REL = 17, DT_RELSZ = 18, DT_RELENT = 19, DT_PLTREL = 20, DT_DEBUG = 21, DT_TEXTREL = 22, DT_JMPREL = 23, DT_BIND_NOW = 24, DT_INIT_ARRAY = 25, DT_FINI_ARRAY = 26, DT_INIT_ARRAYSZ = 27, DT_FINI_ARRAYSZ = 28;
 
-    // stdlib do emulador — "library syscalls" (li a7,#LIB_*; ecall) resolvidas
-    // no Java por handleLibraryCall(). Numeros > syscall vm max (295) ficam
-    // fora do range das syscalls do kernel, entao podem ser usados como ID.
+    // Emulator stdlib - "library syscalls" (li a7,#LIB_*; ecall) resolved
+    // in Java by handleLibraryCall(). Numbers > vm max syscall (295) fall
+    // outside the kernel syscall range, so they can be used as IDs.
     private static final int LIB_BASE = 1000;
     private static final int LIB_STRLEN = LIB_BASE + 1, LIB_STRCPY = LIB_BASE + 2, LIB_STRCMP = LIB_BASE + 3,
         LIB_STRNCMP = LIB_BASE + 4, LIB_STRCAT = LIB_BASE + 5, LIB_STRCHR = LIB_BASE + 6, LIB_STRDUP = LIB_BASE + 7,
@@ -127,19 +163,38 @@ public class ELF implements CommandListener {
         LIB_PROC_SET = LIB_BASE + 53, LIB_PROC_SPAWN = LIB_BASE + 54,
         LIB_PROC_WAITPID = LIB_BASE + 55, LIB_PROC_SHELL = LIB_BASE + 56,
         LIB_PROC_GETENV = LIB_BASE + 57, LIB_UI_SET_LABEL = LIB_BASE + 58,
-        LIB_PROC_EXPAND_ENV = LIB_BASE + 59;
+        LIB_PROC_EXPAND_ENV = LIB_BASE + 59,
+        LIB_GC = LIB_BASE + 60, LIB_MEM_FREE = LIB_BASE + 61,
+        LIB_MEM_TOTAL = LIB_BASE + 62, LIB_MEM_USED = LIB_BASE + 63,
+        LIB_SOCKET_READER_START = LIB_BASE + 64, LIB_SOCKET_READER_STOP = LIB_BASE + 65,
+        LIB_STRSTR = LIB_BASE + 66, LIB_STRRCHR = LIB_BASE + 67,
+        LIB_STRCASECMP = LIB_BASE + 68, LIB_STRNCASECMP = LIB_BASE + 69,
+        LIB_STRTOL = LIB_BASE + 70, LIB_STRTOUL = LIB_BASE + 71,
+        LIB_UI_ALERT = LIB_BASE + 72, LIB_UI_SET_TICKER = LIB_BASE + 73,
+        LIB_UI_APPEND_GAUGE = LIB_BASE + 74, LIB_UI_SET_GAUGE = LIB_BASE + 75,
+        LIB_UI_GET_GAUGE = LIB_BASE + 76, LIB_UI_APPEND_SPACER = LIB_BASE + 77,
+        LIB_UI_APPEND_IMAGE = LIB_BASE + 78, LIB_UI_LIST_APPEND_IMAGE = LIB_BASE + 79,
+        LIB_UI_APPEND_CHOICE = LIB_BASE + 80, LIB_UI_CHOICE_APPEND = LIB_BASE + 81,
+        LIB_UI_CHOICE_SELECTED = LIB_BASE + 82, LIB_UI_CHOICE_SET_SELECTED = LIB_BASE + 83,
+        LIB_UI_CHOICE_COUNT = LIB_BASE + 84, LIB_UI_APPEND_BUTTON = LIB_BASE + 85,
+        LIB_UI_ITEM_COMMAND = LIB_BASE + 86, LIB_UI_SET_DEFAULT_COMMAND = LIB_BASE + 87,
+        LIB_UI_GET_CURRENT = LIB_BASE + 88, LIB_UI_VIBRATE = LIB_BASE + 89,
+        LIB_UI_GET_LABEL = LIB_BASE + 90, LIB_UI_DELETE = LIB_BASE + 91,
+        LIB_UI_INSERT_TEXT = LIB_BASE + 92, LIB_UI_SIZE = LIB_BASE + 93,
+        LIB_UI_LIST_SELECTED = LIB_BASE + 94, LIB_UI_SET_FONT = LIB_BASE + 95,
+        LIB_UI_SET_LAYOUT = LIB_BASE + 96, LIB_UI_SHOW_ALERT = LIB_BASE + 97;
 
     // Relocation types
     private static final int R_RISCV_NONE = 0, R_RISCV_32 = 1, R_RISCV_RELATIVE = 3, R_RISCV_COPY = 4, R_RISCV_JUMP_SLOT = 5, R_RISCV_GLOB_DAT = 6;
         
-    // Constantes fcntl
+    // fcntl constants
     private static final int F_GETFL = 3, F_SETFL = 4, O_NONBLOCK = 2048;
     
-    // Informações do ELF carregado
+    // Loaded ELF info
     private Hashtable elfInfo;
     
     
-    // Stack de sinais
+    // Signal stack
     private Vector signalStack;
     
     // Futex management
@@ -149,17 +204,17 @@ public class ELF implements CommandListener {
         this.midlet = midlet; this.stdout = stdout; this.id = id;
         this.scope = scope; this.proc = proc; this.args = args;
         this.pid = pid == null ? midlet.genpid() : pid;
-        this.memory = new byte[1 * 1024 * 1024]; 
+        this.memory = new byte[midlet.memory_size * 1024];
         this.registers = new int[32];
         this.running = false;
         this.nextJmpBufId = 1;
         this.stackPointer = memory.length - 1024;
         this.jmpBufs = new Hashtable();
-        this.socketDescriptors = new Hashtable();
+        this.socketDescriptors = new Hashtable(); this.socketReaders = new Hashtable();
         this.allocatedBlocks = new Hashtable();
         this.fileDescriptors = new Hashtable();
         this.nextFd = 3; // 0=stdin, 1=stdout, 2=stderr
-        this.heapStart = 0x40000; // 256KB - início do heap (dentro dos 1MB de RAM)
+        this.heapStart = 0x40000; // 256KB - heap start
         this.heapEnd = heapStart;
         this.signalStack = new Vector();
         this.memoryMappings = new Vector();
@@ -179,6 +234,7 @@ public class ELF implements CommandListener {
         this.libcHeapFree = 0;
         this.libcHeapTop = 0;
         this.libcHeapRegionEnd = 0;
+        this.libcHeapRegionStart = 0;
         this.uiObjects = new Hashtable();
         this.uiHandles = new Hashtable();
         this.uiEvents = new Vector();
@@ -186,13 +242,13 @@ public class ELF implements CommandListener {
         this.uiWaiting = false;
         this.cleaned = false;
 
-        // Carregar bibliotecas padrão
+        // Load default libraries
         loadDefaultLibraries();
 
         this.signalHandlers = new int[NSIG];
         for (int i = 0; i < NSIG; i++) { signalHandlers[i] = SIG_DFL; }
         
-        // Inicializar file descriptors padrão
+        // Initialize default file descriptors
         fileDescriptors.put(new Integer(1), stdout); // stdout
         fileDescriptors.put(new Integer(2), stdout); // stderr
     }
@@ -213,37 +269,37 @@ public class ELF implements CommandListener {
         if (e_type != ET_EXEC) { midlet.print("Not an executable ELF", stdout, id, scope); return false; }
         if (e_machine != EM_RISCV) { midlet.print("Not a RISC-V executable", stdout, id, scope); return false; }
         
-        // Armazenar informações do ELF
+        // Store ELF info
         elfInfo.put("entry", new Integer(e_entry)); elfInfo.put("phoff", new Integer(e_phoff));
         elfInfo.put("phnum", new Integer(e_phnum)); elfInfo.put("shoff", new Integer(e_shoff));
         elfInfo.put("shnum", new Integer(e_shnum));
         
-        // Carregar seções primeiro para obter informações de .bss
+        // Load sections first to get .bss info
         Hashtable sectionInfo = loadSections(elfData, e_shoff, e_shnum, e_shentsize);
         
         pc = e_entry;
         registers[REG_SP] = stackPointer;
         registers[REG_LR] = 0xFFFFFFFF;
         
-        // Inicializar .bss (zerar memória não inicializada)
+        // Initialize .bss (zero out uninitialized memory)
         initializeBSS(sectionInfo);
         
-        // Carregar segmentos
+        // Load segments
         for (int i = 0; i < e_phnum; i++) {
             int phdrOffset = e_phoff + i * e_phentsize, p_type = readIntLE(elfData, phdrOffset);
             
             if (p_type == PT_LOAD) {
                 int p_offset = readIntLE(elfData, phdrOffset + 4), p_vaddr = readIntLE(elfData, phdrOffset + 8), p_filesz = readIntLE(elfData, phdrOffset + 16), p_memsz = readIntLE(elfData, phdrOffset + 20);
                 
-                // Carregar dados do arquivo
+                // Load data from the file
                 for (int j = 0; j < p_filesz && j < memory.length; j++) { if (p_vaddr + j < memory.length) { memory[p_vaddr + j] = elfData[p_offset + j]; } }
                 
-                // Zerar memória restante (.bss)
+                // Zero remaining memory (.bss)
                 for (int j = p_filesz; j < p_memsz; j++) { if (p_vaddr + j < memory.length) { memory[p_vaddr + j] = 0; } }
             }
             else if (p_type == PT_DYNAMIC) { processDynamicSegment(elfData, phdrOffset); }
             else if (p_type == PT_INTERP) {
-                // Interpretador (loader dinâmico) - ignorado por enquanto
+                // Interpreter (dynamic loader) - ignored for now
                 int p_offset = readIntLE(elfData, phdrOffset + 4);
                 String interp = readString(elfData, p_offset, 256);
                 if (midlet.debug) { midlet.print("Interpreter: " + interp, stdout, id, scope); }
@@ -318,7 +374,7 @@ public class ELF implements CommandListener {
                 case DT_NEEDED:
                     neededOffsets.addElement(new Integer(val));
                     break;
-                    
+
                 case DT_PLTGOT:
                     pltGotAddr = val;
                     if (midlet.debug) { midlet.print("PLT/GOT at: " + toHex(val), stdout, id, scope); }
@@ -516,7 +572,7 @@ public class ELF implements CommandListener {
         }
         if (symtab == 0 || strtab == 0) { rollbackSharedObjectLoad(mappingCount, libraryCount); return false; }
         
-        // Registrar os símbolos exportados (st_shndx != 0, GLOBAL/WEAK) e o índice->nome
+        // Register the exported symbols (st_shndx != 0, GLOBAL/WEAK) and the index->name mapping
         Hashtable libSyms = new Hashtable();
         Hashtable sizeMap = new Hashtable();
         Vector symNames = new Vector();
@@ -549,7 +605,7 @@ public class ELF implements CommandListener {
             if (needed.length() > 0 && !loadedLibraries.contains(needed) && !loadLibrary(needed)) { rollbackSharedObjectLoad(mappingCount, libraryCount); return false; }
         }
         
-        // Aplicar as relocacoes da propria lib (.rel.dyn/.rela.dyn e .rel.plt/.rela.plt)
+        // Apply the library's own relocations (.rel.dyn/.rela.dyn and .rel.plt/.rela.plt)
         applyLibraryRelocations(rel, relsz, libRelent, symNames, loadBias);
         if (jmprel != 0 && pltrelsz != 0) { applyLibraryRelocations(jmprel, pltrelsz, (pltrel == DT_RELA) ? 12 : 8, symNames, loadBias); }
         return true;
@@ -593,8 +649,8 @@ public class ELF implements CommandListener {
     private void loadDefaultLibraries() {
         Hashtable libc = new Hashtable();
 
-        // stdlib do emulador: cada simbolo e um wrapper de 3 instrucoes
-        // (li a7,#LIB_*; ecall; ret) cujo payload e implementado em handleLibraryCall().
+        // Emulator stdlib: each symbol is a 3-instruction wrapper
+        // (li a7,#LIB_*; ecall; ret) whose payload is implemented in handleLibraryCall().
         libc.put("strlen",   new Integer(createLibraryStub(LIB_STRLEN)));
         libc.put("strcpy",   new Integer(createLibraryStub(LIB_STRCPY)));
         libc.put("strncpy",  new Integer(createLibraryStub(LIB_STRNCPY)));
@@ -624,8 +680,8 @@ public class ELF implements CommandListener {
         libc.put("free",     new Integer(createLibraryStub(LIB_FREE)));
         libc.put("getpid",   new Integer(createLibraryStub(LIB_GETPID)));
 
-        // Runtime helpers que compiladores C (clang/gcc RV32IM) emitem
-        // implicitamente para divisao por 32/64 bits e blits de memoria.
+        // Runtime helpers that C compilers (clang/gcc RV32IM) emit
+        // implicitly for 32/64-bit division and memory blits.
         libc.put("__udivsi3",     new Integer(createLibraryStub(LIB_UDIV32)));
         libc.put("__divsi3",      new Integer(createLibraryStub(LIB_SDIV32)));
         libc.put("__udivmodsi4",  new Integer(createLibraryStub(LIB_UDIVMOD32)));
@@ -657,8 +713,46 @@ public class ELF implements CommandListener {
         libc.put("opentty_getenv", new Integer(createLibraryStub(LIB_PROC_GETENV)));
         libc.put("lcdui_set_label", new Integer(createLibraryStub(LIB_UI_SET_LABEL)));
         libc.put("opentty_expand_env", new Integer(createLibraryStub(LIB_PROC_EXPAND_ENV)));
+        libc.put("opentty_socket_reader_start", new Integer(createLibraryStub(LIB_SOCKET_READER_START)));
+        libc.put("opentty_socket_reader_stop", new Integer(createLibraryStub(LIB_SOCKET_READER_STOP)));
 
-        // syscalls diretas (open/read/write/close/exit/brk) como antes
+        // Extended string handling (qsort/bsearch live in res/lib/libc.s).
+        libc.put("strstr",     new Integer(createLibraryStub(LIB_STRSTR)));
+        libc.put("strrchr",    new Integer(createLibraryStub(LIB_STRRCHR)));
+        libc.put("strcasecmp", new Integer(createLibraryStub(LIB_STRCASECMP)));
+        libc.put("strncasecmp", new Integer(createLibraryStub(LIB_STRNCASECMP)));
+        libc.put("strtol",     new Integer(createLibraryStub(LIB_STRTOL)));
+        libc.put("strtoul",    new Integer(createLibraryStub(LIB_STRTOUL)));
+
+        // Extended LCDUI widgets, matching the Lua `graphics` package.
+        libc.put("lcdui_alert",              new Integer(createLibraryStub(LIB_UI_ALERT)));
+        libc.put("lcdui_set_ticker",         new Integer(createLibraryStub(LIB_UI_SET_TICKER)));
+        libc.put("lcdui_append_gauge",       new Integer(createLibraryStub(LIB_UI_APPEND_GAUGE)));
+        libc.put("lcdui_set_gauge",          new Integer(createLibraryStub(LIB_UI_SET_GAUGE)));
+        libc.put("lcdui_get_gauge",          new Integer(createLibraryStub(LIB_UI_GET_GAUGE)));
+        libc.put("lcdui_append_spacer",      new Integer(createLibraryStub(LIB_UI_APPEND_SPACER)));
+        libc.put("lcdui_append_image",       new Integer(createLibraryStub(LIB_UI_APPEND_IMAGE)));
+        libc.put("lcdui_list_append_image",  new Integer(createLibraryStub(LIB_UI_LIST_APPEND_IMAGE)));
+        libc.put("lcdui_append_choice",      new Integer(createLibraryStub(LIB_UI_APPEND_CHOICE)));
+        libc.put("lcdui_choice_append",      new Integer(createLibraryStub(LIB_UI_CHOICE_APPEND)));
+        libc.put("lcdui_choice_selected",    new Integer(createLibraryStub(LIB_UI_CHOICE_SELECTED)));
+        libc.put("lcdui_choice_set_selected", new Integer(createLibraryStub(LIB_UI_CHOICE_SET_SELECTED)));
+        libc.put("lcdui_choice_count",       new Integer(createLibraryStub(LIB_UI_CHOICE_COUNT)));
+        libc.put("lcdui_append_button",      new Integer(createLibraryStub(LIB_UI_APPEND_BUTTON)));
+        libc.put("lcdui_item_command",       new Integer(createLibraryStub(LIB_UI_ITEM_COMMAND)));
+        libc.put("lcdui_set_default_command", new Integer(createLibraryStub(LIB_UI_SET_DEFAULT_COMMAND)));
+        libc.put("lcdui_get_current",        new Integer(createLibraryStub(LIB_UI_GET_CURRENT)));
+        libc.put("lcdui_vibrate",            new Integer(createLibraryStub(LIB_UI_VIBRATE)));
+        libc.put("lcdui_get_label",          new Integer(createLibraryStub(LIB_UI_GET_LABEL)));
+        libc.put("lcdui_delete",             new Integer(createLibraryStub(LIB_UI_DELETE)));
+        libc.put("lcdui_insert_text",        new Integer(createLibraryStub(LIB_UI_INSERT_TEXT)));
+        libc.put("lcdui_size",               new Integer(createLibraryStub(LIB_UI_SIZE)));
+        libc.put("lcdui_list_selected",      new Integer(createLibraryStub(LIB_UI_LIST_SELECTED)));
+        libc.put("lcdui_set_font",           new Integer(createLibraryStub(LIB_UI_SET_FONT)));
+        libc.put("lcdui_set_layout",         new Integer(createLibraryStub(LIB_UI_SET_LAYOUT)));
+        libc.put("lcdui_show_alert",         new Integer(createLibraryStub(LIB_UI_SHOW_ALERT)));
+
+        // direct syscalls (open/read/write/close/exit/brk) as before
         libc.put("exit",  new Integer(createSyscallStub("exit")));
         libc.put("open",  new Integer(createSyscallStub("open")));
         libc.put("read",  new Integer(createSyscallStub("read")));
@@ -679,8 +773,8 @@ public class ELF implements CommandListener {
         return stubAddr;
     }
 
-    // | stdlib do emulador — implementacao das library syscalls (LIB_*)
-    // Argumentos chegam em a0-a3 (e stack nos varargs); retorno em a0.
+    // | Emulator stdlib - implementation of the library syscalls (LIB_*)
+    // Arguments arrive in a0-a3 (and on the stack for varargs); return in a0.
 
     private void handleLibraryCall(int libId) {
         switch (libId) {
@@ -735,7 +829,7 @@ public class ELF implements CommandListener {
             case LIB_UI_CLEAR - LIB_BASE: registers[REG_A0] = uiClear(registers[REG_A0]); break;
             case LIB_UI_WAIT_EVENT - LIB_BASE: registers[REG_A0] = uiWaitEvent(registers[REG_A0]); break;
             case LIB_UI_DESTROY - LIB_BASE: registers[REG_A0] = uiDestroy(registers[REG_A0]); break;
-            case LIB_UI_TASKMNGR - LIB_BASE: midlet.showTaskManager(); registers[REG_A0] = 0; break;
+            case LIB_UI_TASKMNGR - LIB_BASE: midlet.showTaskManager(id); registers[REG_A0] = 0; break;
             case LIB_PROC_SET - LIB_BASE: registers[REG_A0] = procSet(registers[REG_A0], registers[REG_A1]); break;
             case LIB_PROC_SPAWN - LIB_BASE: registers[REG_A0] = procSpawn(registers[REG_A0], registers[REG_A1]); break;
             case LIB_PROC_WAITPID - LIB_BASE: registers[REG_A0] = procWaitpid(registers[REG_A0], registers[REG_A1]); break;
@@ -743,12 +837,80 @@ public class ELF implements CommandListener {
             case LIB_PROC_GETENV - LIB_BASE: registers[REG_A0] = procGetenv(registers[REG_A0], registers[REG_A1], registers[REG_A2]); break;
             case LIB_UI_SET_LABEL - LIB_BASE: registers[REG_A0] = uiSetLabel(registers[REG_A0], registers[REG_A1]); break;
             case LIB_PROC_EXPAND_ENV - LIB_BASE: registers[REG_A0] = procExpandEnv(registers[REG_A0], registers[REG_A1], registers[REG_A2]); break;
+            case LIB_GC - LIB_BASE: Runtime.getRuntime().gc(); registers[REG_A0] = 0; break;
+            case LIB_MEM_FREE - LIB_BASE: registers[REG_A0] = (int) (Runtime.getRuntime().freeMemory() / 1024); break;
+            case LIB_MEM_TOTAL - LIB_BASE: registers[REG_A0] = (int) (Runtime.getRuntime().totalMemory() / 1024); break;
+            case LIB_MEM_USED - LIB_BASE: { Runtime r = Runtime.getRuntime(); registers[REG_A0] = (int) ((r.totalMemory() - r.freeMemory()) / 1024); break; }
+            case LIB_SOCKET_READER_START - LIB_BASE: registers[REG_A0] = startSocketReader(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_SOCKET_READER_STOP - LIB_BASE: registers[REG_A0] = stopSocketReader(registers[REG_A0]); break;
+            case LIB_STRSTR - LIB_BASE: registers[REG_A0] = libcStrstr(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_STRRCHR - LIB_BASE: registers[REG_A0] = libcStrrchr(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_STRCASECMP - LIB_BASE: registers[REG_A0] = libcStrcasecmp(registers[REG_A0], registers[REG_A1], -1); break;
+            case LIB_STRNCASECMP - LIB_BASE: registers[REG_A0] = libcStrcasecmp(registers[REG_A0], registers[REG_A1], registers[REG_A2]); break;
+            case LIB_STRTOL - LIB_BASE: registers[REG_A0] = libcStrtol(registers[REG_A0], registers[REG_A1], registers[REG_A2], true); break;
+            case LIB_STRTOUL - LIB_BASE: registers[REG_A0] = libcStrtol(registers[REG_A0], registers[REG_A1], registers[REG_A2], false); break;
+            case LIB_UI_ALERT - LIB_BASE: registers[REG_A0] = uiAlert(registers[REG_A0], registers[REG_A1], registers[REG_A2], registers[REG_A3]); break;
+            case LIB_UI_SET_TICKER - LIB_BASE: registers[REG_A0] = uiSetTicker(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_UI_APPEND_GAUGE - LIB_BASE: registers[REG_A0] = uiAppendGauge(registers[REG_A0], registers[REG_A1], registers[REG_A2], registers[REG_A3], getSyscallParam(4)); break;
+            case LIB_UI_SET_GAUGE - LIB_BASE: registers[REG_A0] = uiSetGauge(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_UI_GET_GAUGE - LIB_BASE: registers[REG_A0] = uiGetGauge(registers[REG_A0]); break;
+            case LIB_UI_APPEND_SPACER - LIB_BASE: registers[REG_A0] = uiAppendSpacer(registers[REG_A0], registers[REG_A1], registers[REG_A2]); break;
+            case LIB_UI_APPEND_IMAGE - LIB_BASE: registers[REG_A0] = uiAppendImage(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_UI_LIST_APPEND_IMAGE - LIB_BASE: registers[REG_A0] = uiListAppendImage(registers[REG_A0], registers[REG_A1], registers[REG_A2]); break;
+            case LIB_UI_APPEND_CHOICE - LIB_BASE: registers[REG_A0] = uiAppendChoice(registers[REG_A0], registers[REG_A1], registers[REG_A2]); break;
+            case LIB_UI_CHOICE_APPEND - LIB_BASE: registers[REG_A0] = uiChoiceAppend(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_UI_CHOICE_SELECTED - LIB_BASE: registers[REG_A0] = uiChoiceSelected(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_UI_CHOICE_SET_SELECTED - LIB_BASE: registers[REG_A0] = uiChoiceSetSelected(registers[REG_A0], registers[REG_A1], registers[REG_A2]); break;
+            case LIB_UI_CHOICE_COUNT - LIB_BASE: registers[REG_A0] = uiChoiceCount(registers[REG_A0]); break;
+            case LIB_UI_APPEND_BUTTON - LIB_BASE: registers[REG_A0] = uiAppendButton(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_UI_ITEM_COMMAND - LIB_BASE: registers[REG_A0] = uiItemCommand(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_UI_SET_DEFAULT_COMMAND - LIB_BASE: registers[REG_A0] = uiSetDefaultCommand(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_UI_GET_CURRENT - LIB_BASE: registers[REG_A0] = uiGetCurrent(); break;
+            case LIB_UI_VIBRATE - LIB_BASE: registers[REG_A0] = uiVibrate(registers[REG_A0]); break;
+            case LIB_UI_GET_LABEL - LIB_BASE: registers[REG_A0] = uiGetLabel(registers[REG_A0], registers[REG_A1], registers[REG_A2]); break;
+            case LIB_UI_DELETE - LIB_BASE: registers[REG_A0] = uiDelete(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_UI_INSERT_TEXT - LIB_BASE: registers[REG_A0] = uiInsertText(registers[REG_A0], registers[REG_A1], registers[REG_A2], registers[REG_A3]); break;
+            case LIB_UI_SIZE - LIB_BASE: registers[REG_A0] = uiSize(registers[REG_A0]); break;
+            case LIB_UI_LIST_SELECTED - LIB_BASE: registers[REG_A0] = uiListSelected(registers[REG_A0]); break;
+            case LIB_UI_SET_FONT - LIB_BASE: registers[REG_A0] = uiSetFont(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_UI_SET_LAYOUT - LIB_BASE: registers[REG_A0] = uiSetLayout(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_UI_SHOW_ALERT - LIB_BASE: registers[REG_A0] = uiShowAlert(registers[REG_A0], registers[REG_A1]); break;
             default: registers[REG_A0] = -1; break;
         }
     }
 
     private String uiString(int ptr) { return ptr == 0 ? "" : libcReadCString(ptr); }
     private Object uiObject(int handle) { return uiObjects.get(new Integer(handle)); }
+    private int startSocketReader(final int fd, int item) {
+        final Integer key = new Integer(fd);
+        Object stream = fileDescriptors.get(key), object = uiObject(item);
+        if (!(stream instanceof InputStream) || !(object instanceof StringItem)) { return -1; }
+        stopSocketReader(fd);
+        final InputStream input = (InputStream) stream;
+        final StringItem output = (StringItem) object;
+        Thread reader = new Thread(new Runnable() { public void run() {
+            byte[] buffer = new byte[1024];
+            try {
+                while (socketReaders.containsKey(key)) {
+                    int count = input.read(buffer);
+                    if (count > 0) {
+                        final String text = new String(buffer, 0, count, "UTF-8");
+                        midlet.display.callSerially(new Runnable() { public void run() {
+                            String current = output.getText();
+                            output.setText((current == null ? "" : current) + text);
+                        } });
+                    } else {
+                        try { Thread.sleep(100); } catch (InterruptedException e) { }
+                    }
+                }
+            } catch (Exception e) { }
+            socketReaders.remove(key);
+        } }, "ELF socket reader " + fd);
+        socketReaders.put(key, reader);
+        reader.start();
+        return 0;
+    }
+    private int stopSocketReader(int fd) { socketReaders.remove(new Integer(fd)); return 0; }
     private int uiStore(Object object) {
         Integer handle = new Integer(nextUiHandle++);
         uiObjects.put(handle, object);
@@ -812,6 +974,7 @@ public class ELF implements CommandListener {
         if (!(screen instanceof Displayable)) { return -1; }
         Displayable displayable = (Displayable) screen;
         displayable.setCommandListener(this);
+        if (displayable instanceof Form) { ((Form) displayable).setItemStateListener(this); }
         if (proc != null) { proc.screen = displayable; }
         midlet.display.setCurrent(displayable);
         return 0;
@@ -877,6 +1040,44 @@ public class ELF implements CommandListener {
         }}).start();
         if (pidOut != 0 && pidOut >= 0 && pidOut + 3 < memory.length) { try { writeIntLE(memory, pidOut, Integer.parseInt(childPid)); } catch (NumberFormatException e) { } }
         try { return Integer.parseInt(childPid); } catch (NumberFormatException e) { return -1; }
+    }
+    private void handleWait4() {
+        // wait4(pid, wstatus, options, rusage)
+        int pidArg = registers[REG_A0];
+        int statusPtr = registers[REG_A1];
+        int options = registers[REG_A2];
+        // rusage ignored
+        if (pidArg <= 0) {
+            // wait for any child
+            java.util.Enumeration keys = midlet.exited.keys();
+            while (keys.hasMoreElements()) {
+                Object k = keys.nextElement();
+                Process child = (Process) midlet.exited.get(k);
+                if (child != null && pid.equals(child.parentPid)) {
+                    int cpid = 0; try { cpid = Integer.parseInt(String.valueOf(k)); } catch (Exception e) { continue; }
+                    if (statusPtr != 0 && statusPtr + 3 < memory.length) { writeIntLE(memory, statusPtr, (child.exitStatus & 0xFF) << 8); }
+                    midlet.exited.remove(k);
+                    registers[REG_A0] = cpid;
+                    return;
+                }
+            }
+            // any running child?
+            java.util.Enumeration ks = midlet.sys.keys();
+            while (ks.hasMoreElements()) {
+                Object k = ks.nextElement();
+                Process p = (Process) midlet.sys.get(k);
+                if (p != null && pid.equals(p.parentPid)) { registers[REG_A0] = 0; return; } // WNOHANG-like/no block
+            }
+            registers[REG_A0] = -10; // ECHILD
+            return;
+        }
+        String key = String.valueOf(pidArg);
+        Process child = (Process) midlet.exited.get(key);
+        if (child == null) { registers[REG_A0] = midlet.sys.containsKey(key) ? 0 : -10; return; }
+        if (!pid.equals(child.parentPid)) { registers[REG_A0] = -10; return; }
+        if (statusPtr != 0 && statusPtr + 3 < memory.length) { writeIntLE(memory, statusPtr, (child.exitStatus & 0xFF) << 8); }
+        midlet.exited.remove(key);
+        registers[REG_A0] = pidArg;
     }
     private int procWaitpid(int childPid, int statusPtr) {
         String key = String.valueOf(childPid);
@@ -975,14 +1176,258 @@ public class ELF implements CommandListener {
         uiHandles.remove(object);
         return 0;
     }
-    public void commandAction(Command command, Displayable screen) {
-        int type = command == List.SELECT_COMMAND ? 2 : 1;
-        int selected = screen instanceof List ? ((List) screen).getSelectedIndex() : -1;
-        uiEvents.addElement(new int[] { type, uiHandle(screen), uiHandle(command), selected });
+
+    // | LCDUI widgets - parity with the Lua `graphics` package (forms, lists,
+    // | alerts with types, tickers, gauges, spacers, images, choice groups,
+    // | button items, item commands and item state events).
+
+    private Font uiFont(int specPtr) {
+        String spec = uiString(specPtr).trim().toLowerCase();
+        if (spec.length() == 0 || spec.equals("default")) { return Font.getDefaultFont(); }
+        int face = Font.FACE_SYSTEM, style = Font.STYLE_PLAIN, size = Font.SIZE_MEDIUM;
+        String[] tokens = midlet.split(spec, ' ');
+        for (int i = 0; i < tokens.length; i++) {
+            String token = tokens[i];
+            if (token.equals("system")) { face = Font.FACE_SYSTEM; }
+            else if (token.equals("monospace")) { face = Font.FACE_MONOSPACE; }
+            else if (token.equals("proportional")) { face = Font.FACE_PROPORTIONAL; }
+            else if (token.equals("bold")) { style |= Font.STYLE_BOLD; }
+            else if (token.equals("italic")) { style |= Font.STYLE_ITALIC; }
+            else if (token.equals("ul") || token.equals("underline") || token.equals("underlined")) { style |= Font.STYLE_UNDERLINED; }
+            else if (token.equals("small")) { size = Font.SIZE_SMALL; }
+            else if (token.equals("medium")) { size = Font.SIZE_MEDIUM; }
+            else if (token.equals("large")) { size = Font.SIZE_LARGE; }
+        }
+        // Some devices throw IllegalArgumentException instead of substituting a
+        // font when the combination is missing (monospace medium on Series 40),
+        // so drop the face, then the style, then the size before giving up.
+        Font font = tryFont(face, style, size);
+        if (font == null && face != Font.FACE_SYSTEM) { font = tryFont(Font.FACE_SYSTEM, style, size); }
+        if (font == null && style != Font.STYLE_PLAIN) { font = tryFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, size); }
+        if (font == null && size != Font.SIZE_MEDIUM) { font = tryFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_MEDIUM); }
+        return font == null ? Font.getDefaultFont() : font;
+    }
+    private Font tryFont(int face, int style, int size) {
+        try { return Font.getFont(face, style, size); }
+        catch (Throwable t) { return null; }
+    }
+    private AlertType uiAlertType(int type) {
+        switch (type) {
+            case 1: return AlertType.WARNING;
+            case 2: return AlertType.ERROR;
+            case 3: return AlertType.ALARM;
+            case 4: return AlertType.CONFIRMATION;
+            default: return AlertType.INFO;
+        }
+    }
+    private int uiAlert(int titlePtr, int textPtr, int type, int timeout) {
+        Alert alert = new Alert(uiString(titlePtr), uiString(textPtr), null, uiAlertType(type));
+        alert.setTimeout(timeout <= 0 ? Alert.FOREVER : timeout);
+        return uiStore(alert);
+    }
+    private int uiSetTicker(int handle, int textPtr) {
+        Object object = uiObject(handle);
+        if (!(object instanceof Displayable)) { return -1; }
+        String text = uiString(textPtr);
+        ((Displayable) object).setTicker(text.length() == 0 ? null : new Ticker(text));
+        return 0;
+    }
+    private int uiAppendGauge(int formHandle, int labelPtr, int interactive, int maxValue, int value) {
+        Object object = uiObject(formHandle);
+        if (!(object instanceof Form)) { return -1; }
+        if (maxValue < 1) { maxValue = 100; }
+        if (value < 0) { value = 0; }
+        if (value > maxValue) { value = maxValue; }
+        Gauge gauge = new Gauge(uiString(labelPtr), interactive != 0, maxValue, value);
+        ((Form) object).append(gauge);
+        return uiStore(gauge);
+    }
+    private int uiSetGauge(int handle, int value) {
+        Object object = uiObject(handle);
+        if (!(object instanceof Gauge)) { return -1; }
+        Gauge gauge = (Gauge) object;
+        if (value < 0) { value = 0; }
+        if (value > gauge.getMaxValue()) { value = gauge.getMaxValue(); }
+        gauge.setValue(value);
+        return 0;
+    }
+    private int uiGetGauge(int handle) {
+        Object object = uiObject(handle);
+        return object instanceof Gauge ? ((Gauge) object).getValue() : -1;
+    }
+    private int uiAppendSpacer(int formHandle, int width, int height) {
+        Object object = uiObject(formHandle);
+        if (!(object instanceof Form)) { return -1; }
+        Spacer spacer = new Spacer(width < 1 ? 1 : width, height < 0 ? 0 : height);
+        ((Form) object).append(spacer);
+        return uiStore(spacer);
+    }
+    private int uiAppendImage(int formHandle, int pathPtr) {
+        Object object = uiObject(formHandle);
+        if (!(object instanceof Form)) { return -1; }
+        Image image = midlet.readImg(uiString(pathPtr), scope);
+        if (image == null) { return -1; }
+        ImageItem item = new ImageItem(null, image, ImageItem.LAYOUT_CENTER | Item.LAYOUT_NEWLINE_BEFORE | Item.LAYOUT_NEWLINE_AFTER, "");
+        ((Form) object).append(item);
+        return uiStore(item);
+    }
+    private int uiListAppendImage(int listHandle, int textPtr, int pathPtr) {
+        Object object = uiObject(listHandle);
+        if (!(object instanceof List)) { return -1; }
+        Image image = pathPtr == 0 ? null : midlet.readImg(uiString(pathPtr), scope);
+        return ((List) object).append(uiString(textPtr), image);
+    }
+    private int uiChoiceMode(int mode) { return mode == 1 ? Choice.MULTIPLE : mode == 2 ? Choice.POPUP : Choice.EXCLUSIVE; }
+    private int uiAppendChoice(int formHandle, int labelPtr, int mode) {
+        Object object = uiObject(formHandle);
+        if (!(object instanceof Form)) { return -1; }
+        ChoiceGroup choice = new ChoiceGroup(uiString(labelPtr), uiChoiceMode(mode));
+        ((Form) object).append(choice);
+        return uiStore(choice);
+    }
+    private int uiChoiceAppend(int handle, int textPtr) {
+        Object object = uiObject(handle);
+        return object instanceof ChoiceGroup ? ((ChoiceGroup) object).append(uiString(textPtr), null) : -1;
+    }
+    private int uiChoiceSelected(int handle, int index) {
+        Object object = uiObject(handle);
+        if (!(object instanceof ChoiceGroup)) { return -1; }
+        try { return ((ChoiceGroup) object).isSelected(index) ? 1 : 0; }
+        catch (IndexOutOfBoundsException e) { return -1; }
+    }
+    private int uiChoiceSetSelected(int handle, int index, int selected) {
+        Object object = uiObject(handle);
+        if (!(object instanceof ChoiceGroup)) { return -1; }
+        try { ((ChoiceGroup) object).setSelectedIndex(index, selected != 0); }
+        catch (IndexOutOfBoundsException e) { return -1; }
+        return 0;
+    }
+    private int uiChoiceCount(int handle) {
+        Object object = uiObject(handle);
+        return object instanceof ChoiceGroup ? ((ChoiceGroup) object).size() : -1;
+    }
+    private int uiAppendButton(int formHandle, int labelPtr) {
+        Object object = uiObject(formHandle);
+        if (!(object instanceof Form)) { return -1; }
+        StringItem item = new StringItem(null, uiString(labelPtr), StringItem.BUTTON);
+        item.setLayout(Item.LAYOUT_EXPAND | Item.LAYOUT_NEWLINE_BEFORE | Item.LAYOUT_NEWLINE_AFTER);
+        item.setItemCommandListener(this);
+        ((Form) object).append(item);
+        return uiStore(item);
+    }
+    private int uiItemCommand(int itemHandle, int commandHandle) {
+        Object item = uiObject(itemHandle), command = uiObject(commandHandle);
+        if (!(item instanceof Item) || !(command instanceof Command)) { return -1; }
+        ((Item) item).addCommand((Command) command);
+        ((Item) item).setItemCommandListener(this);
+        return 0;
+    }
+    private int uiSetDefaultCommand(int itemHandle, int commandHandle) {
+        Object item = uiObject(itemHandle), command = uiObject(commandHandle);
+        if (!(item instanceof Item) || !(command instanceof Command)) { return -1; }
+        Item target = (Item) item;
+        target.setDefaultCommand((Command) command);
+        target.setItemCommandListener(this);
+        return 0;
+    }
+    private int uiGetCurrent() {
+        Displayable current = midlet.display.getCurrent();
+        if (current == null) { return 0; }
+        int handle = uiHandle(current);
+        return handle != 0 ? handle : uiStore(current);
+    }
+    private int uiVibrate(int millis) {
+        midlet.display.vibrate(millis <= 0 ? 500 : millis);
+        return 0;
+    }
+    private int uiGetLabel(int handle, int buffer, int size) {
+        Object object = uiObject(handle);
+        String label = object instanceof Item ? ((Item) object).getLabel() : null;
+        if (label == null || size < 1) { return -1; }
+        libcWriteCStringN(buffer, label, size);
+        return label.length();
+    }
+    private int uiDelete(int handle, int index) {
+        Object object = uiObject(handle);
+        try {
+            if (object instanceof Form) { ((Form) object).delete(index); }
+            else if (object instanceof List) { ((List) object).delete(index); }
+            else if (object instanceof ChoiceGroup) { ((ChoiceGroup) object).delete(index); }
+            else { return -1; }
+        } catch (IndexOutOfBoundsException e) { return -1; }
+        return 0;
+    }
+    private int uiInsertText(int formHandle, int index, int labelPtr, int textPtr) {
+        Object object = uiObject(formHandle);
+        if (!(object instanceof Form)) { return -1; }
+        StringItem item = new StringItem(uiString(labelPtr), uiString(textPtr));
+        try { ((Form) object).insert(index, item); }
+        catch (IndexOutOfBoundsException e) { return -1; }
+        return uiStore(item);
+    }
+    private int uiSize(int handle) {
+        Object object = uiObject(handle);
+        if (object instanceof Form) { return ((Form) object).size(); }
+        if (object instanceof List) { return ((List) object).size(); }
+        if (object instanceof ChoiceGroup) { return ((ChoiceGroup) object).size(); }
+        return -1;
+    }
+    private int uiListSelected(int handle) {
+        Object object = uiObject(handle);
+        return object instanceof List ? ((List) object).getSelectedIndex() : -1;
+    }
+    // MIDP only gives StringItem a font; gauges, spacers, images and choice
+    // groups have no setFont, so they report -1 here.
+    private int uiSetFont(int handle, int specPtr) {
+        Object object = uiObject(handle);
+        if (!(object instanceof StringItem)) { return -1; }
+        StringItem item = (StringItem) object;
+        try { item.setFont(uiFont(specPtr)); }
+        catch (Throwable t) {
+            try { item.setFont(Font.getDefaultFont()); } catch (Throwable ignored) { return -1; }
+        }
+        return 0;
+    }
+    private int uiSetLayout(int handle, int layout) {
+        Object object = uiObject(handle);
+        if (!(object instanceof Item)) { return -1; }
+        try { ((Item) object).setLayout(layout); }
+        catch (IllegalStateException e) { return -1; }
+        return 0;
+    }
+    private int uiShowAlert(int alertHandle, int nextHandle) {
+        Object alert = uiObject(alertHandle);
+        if (!(alert instanceof Alert)) { return -1; }
+        Displayable next = null;
+        if (nextHandle != 0) {
+            Object object = uiObject(nextHandle);
+            if (object instanceof Displayable) { next = (Displayable) object; }
+        }
+        ((Alert) alert).setCommandListener(this);
+        if (proc != null) { proc.screen = (Alert) alert; }
+        if (next == null) { midlet.display.setCurrent((Alert) alert); }
+        else { midlet.display.setCurrent((Alert) alert, next); }
+        return 0;
+    }
+
+    private void uiEnqueue(int type, int screen, int command, int index) {
+        uiEvents.addElement(new int[] { type, screen, command, index });
         if (uiWaiting) {
             uiWaiting = false;
             run();
         }
+    }
+    public void commandAction(Command command, Displayable screen) {
+        int type = command == List.SELECT_COMMAND ? 2 : 1;
+        int selected = screen instanceof List ? ((List) screen).getSelectedIndex() : -1;
+        uiEnqueue(type, uiHandle(screen), uiHandle(command), selected);
+    }
+    public void commandAction(Command command, Item item) {
+        uiEnqueue(3, uiHandle(item), uiHandle(command), -1);
+    }
+    public void itemStateChanged(Item item) {
+        int index = item instanceof ChoiceGroup ? ((ChoiceGroup) item).getSelectedIndex() : -1;
+        uiEnqueue(4, uiHandle(item), 0, index);
     }
 
     private int memByte(int addr) { return (addr >= 0 && addr < memory.length) ? (memory[addr] & 0xFF) : -1; }
@@ -1200,9 +1645,21 @@ public class ELF implements CommandListener {
         registers[REG_A2] = (int) r; registers[REG_A3] = (int) (r >>> 32);
     }
 
-    // | heap do stdlib (malloc/calloc/realloc/free): first-fit com splitting,
-    // | blocos na RAM do guest com header { int size; int next; } seguido de payload.
+    // | stdlib heap (malloc/calloc/realloc/free): first-fit with splitting.
+    // | Blocks live in guest RAM as { int size; int next; payload }. The free
+    // | list is address-ordered so neighbours can be merged on free, and a
+    // | block that ends at the bump pointer is returned to the region.
 
+    private void reportMemoryExhausted() {
+        if (memoryWarningShown) { return; }
+        memoryWarningShown = true;
+
+        int kb = midlet.memory_size;
+        midlet.print("elf: not enough memory allocated for this program (" + kb + " KB).\n"
+            + "Increase the guest RAM and run it again, for example:\n"
+            + "  lua -e \"print(os.request(1, 'memory', 1024))\"\n"
+            + "then check with `memelf` (values are in KB, minimum 512).", stdout, id, scope);
+    }
     private int libcMalloc(int n) {
         if (n <= 0) { n = 8; }
         n = (n + 3) & ~3;
@@ -1227,19 +1684,23 @@ public class ELF implements CommandListener {
             cur = next;
         }
         if (libcHeapRegionEnd == 0 || libcHeapTop + 8 + n > libcHeapRegionEnd) {
-            int len = 0x10000, region = 0;
+            int len = 0x10000;
+            if (8 + n > len) { len = (8 + n + 0xFFF) & ~0xFFF; }
+            int region = 0;
             while (len >= 0x1000) {
                 region = findFreeMemoryRegion(len);
                 if (region != 0) { break; }
                 len >>= 1;
             }
-            if (region == 0) { return 0; }
+            if (region == 0) { reportMemoryExhausted(); return 0; }
+            libcHeapRegionStart = region;
             libcHeapTop = region;
             libcHeapRegionEnd = region + len;
+            heapEnd = libcHeapRegionEnd;
         }
         int top = libcHeapTop;
         int avail = libcHeapRegionEnd - top;
-        if (avail < 8 + n) { return 0; }
+        if (avail < 8 + n) { reportMemoryExhausted(); return 0; }
         writeIntLE(memory, top, avail - 8);
         writeIntLE(memory, top + 4, libcHeapFree);
         libcHeapFree = top;
@@ -1252,8 +1713,40 @@ public class ELF implements CommandListener {
         if (hdr < 0 || hdr + 7 >= memory.length) { return; }
         int size = readIntLE(memory, hdr);
         if (size <= 0 || hdr + 8 + size > memory.length) { return; }
-        writeIntLE(memory, hdr + 4, libcHeapFree);
-        libcHeapFree = hdr;
+        hdr = libcFreeInsert(hdr);
+        if (hdr < 0) { return; } // already free: ignore the double free
+        libcHeapTrim(hdr);
+    }
+    // Inserts a block header into the address-ordered free list and merges it
+    // with adjacent free neighbours. Returns the (possibly merged) header, or
+    // -1 when the block was already on the free list.
+    private int libcFreeInsert(int hdr) {
+        int prev = 0, cur = libcHeapFree;
+        while (cur != 0 && cur < hdr) { prev = cur; cur = readIntLE(memory, cur + 4); }
+        if (cur == hdr) { return -1; }
+        writeIntLE(memory, hdr + 4, cur);
+        if (prev == 0) { libcHeapFree = hdr; } else { writeIntLE(memory, prev + 4, hdr); }
+        if (cur != 0 && hdr + 8 + readIntLE(memory, hdr) == cur) {
+            writeIntLE(memory, hdr, readIntLE(memory, hdr) + 8 + readIntLE(memory, cur));
+            writeIntLE(memory, hdr + 4, readIntLE(memory, cur + 4));
+        }
+        if (prev != 0 && prev + 8 + readIntLE(memory, prev) == hdr) {
+            writeIntLE(memory, prev, readIntLE(memory, prev) + 8 + readIntLE(memory, hdr));
+            writeIntLE(memory, prev + 4, readIntLE(memory, hdr + 4));
+            return prev;
+        }
+        return hdr;
+    }
+    // Gives a trailing free block back to the bump pointer of its region.
+    private void libcHeapTrim(int hdr) {
+        if (libcHeapRegionStart == 0 || hdr < libcHeapRegionStart) { return; }
+        if (hdr + 8 + readIntLE(memory, hdr) != libcHeapTop) { return; }
+        int prev = 0, cur = libcHeapFree;
+        while (cur != 0 && cur != hdr) { prev = cur; cur = readIntLE(memory, cur + 4); }
+        if (cur != hdr) { return; }
+        int next = readIntLE(memory, hdr + 4);
+        if (prev == 0) { libcHeapFree = next; } else { writeIntLE(memory, prev + 4, next); }
+        libcHeapTop = hdr;
     }
     private int libcCalloc(int nmemb, int size) {
         long total = (long) nmemb * (long) size;
@@ -1268,18 +1761,144 @@ public class ELF implements CommandListener {
     }
     private int libcRealloc(int p, int n) {
         if (p == 0) { return libcMalloc(n); }
+        if (n <= 0) { libcFree(p); return 0; }
         int hdr = p - 8;
         if (hdr < 0 || hdr + 7 >= memory.length) { return 0; }
         int old = readIntLE(memory, hdr);
-        if (old >= n) { return p; }
+        if (old <= 0) { return 0; }
+        int want = (n + 3) & ~3;
+        if (old >= want) {
+            int rem = old - want;
+            if (rem >= 16) { // shrink in place, releasing the tail
+                int rest = hdr + 8 + want;
+                writeIntLE(memory, rest, rem - 8);
+                writeIntLE(memory, hdr, want);
+                int merged = libcFreeInsert(rest);
+                if (merged >= 0) { libcHeapTrim(merged); }
+            }
+            return p;
+        }
+        int next = hdr + 8 + old; // grow in place over a free neighbour
+        if (next < memory.length) {
+            int prev = 0, cur = libcHeapFree;
+            while (cur != 0 && cur < next) { prev = cur; cur = readIntLE(memory, cur + 4); }
+            if (cur == next) {
+                int combined = old + 8 + readIntLE(memory, cur);
+                if (combined >= want) {
+                    if (prev == 0) { libcHeapFree = readIntLE(memory, cur + 4); } else { writeIntLE(memory, prev + 4, readIntLE(memory, cur + 4)); }
+                    writeIntLE(memory, hdr, want);
+                    if (combined - want >= 16) {
+                        int rest = hdr + 8 + want;
+                        writeIntLE(memory, rest, combined - want - 8);
+                        int merged = libcFreeInsert(rest);
+                        if (merged >= 0) { libcHeapTrim(merged); }
+                    }
+                    return p;
+                }
+            }
+        }
         int np = libcMalloc(n);
         if (np == 0) { return 0; }
-        libcMemcpy(np, p, old);
+        libcMemcpy(np, p, old < n ? old : n);
         libcFree(p);
         return np;
     }
 
-    // | printf/sprintf/snprintf — engine de formatacao sobre a RAM do guest
+    // | extended string helpers: strstr/strrchr/strcasecmp/strtol/strtoul
+
+    private int libcStrstr(int haystack, int needle) {
+        if (haystack == 0 || needle == 0) { return 0; }
+        int nlen = libcStrlen(needle);
+        if (nlen == 0) { return haystack; }
+        int i = 0;
+        while (true) {
+            int c = memByte(haystack + i);
+            if (c <= 0) { return 0; }
+            boolean match = true;
+            for (int j = 0; j < nlen; j++) {
+                int a = memByte(haystack + i + j);
+                if (a <= 0 || a != memByte(needle + j)) { match = false; break; }
+            }
+            if (match) { return haystack + i; }
+            i++;
+        }
+    }
+    private int libcStrrchr(int s, int ch) {
+        if (s == 0) { return 0; }
+        int found = 0, i = 0;
+        while (true) {
+            int c = memByte(s + i);
+            if (c < 0) { return found; }
+            if (c == (ch & 0xFF)) { found = s + i; }
+            if (c == 0) { return found; }
+            i++;
+        }
+    }
+    private int libcStrcasecmp(int a, int b, int n) {
+        if (a == 0 || b == 0) { return 0; }
+        int i = 0;
+        while (n < 0 || i < n) {
+            int x = memByte(a + i), y = memByte(b + i);
+            if (x < 0 || y < 0) { return 0; }
+            if (x >= 'A' && x <= 'Z') { x += 32; }
+            if (y >= 'A' && y <= 'Z') { y += 32; }
+            if (x != y) { return x - y; }
+            if (x == 0) { return 0; }
+            i++;
+        }
+        return 0;
+    }
+    // strtol/strtoul: base 0 auto-detects 0x/0 prefixes. Out-of-range values
+    // saturate (this ABI has no errno) and *endptr receives the stop address.
+    private int libcStrtol(int ptr, int endptrAddr, int base, boolean signed) {
+        if (ptr == 0) { return 0; }
+        int i = 0;
+        while (true) {
+            int c = memByte(ptr + i);
+            if (c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == 0x0B || c == 0x0C) { i++; } else { break; }
+        }
+        boolean negative = false;
+        int c = memByte(ptr + i);
+        if (c == '+' || c == '-') { negative = c == '-'; i++; c = memByte(ptr + i); }
+        int radix = base;
+        if (radix == 0) {
+            if (c == '0') {
+                int n1 = memByte(ptr + i + 1);
+                if (n1 == 'x' || n1 == 'X') { radix = 16; i += 2; } else { radix = 8; }
+            } else { radix = 10; }
+        } else if (radix == 16 && c == '0') {
+            int n1 = memByte(ptr + i + 1);
+            if (n1 == 'x' || n1 == 'X') { i += 2; }
+        }
+        if (radix < 2 || radix > 36) {
+            if (endptrAddr != 0) { writeIntLE(memory, endptrAddr, ptr); }
+            return 0;
+        }
+        long value = 0;
+        int digits = 0;
+        while (true) {
+            int d = memByte(ptr + i);
+            int v;
+            if (d >= '0' && d <= '9') { v = d - '0'; }
+            else if (d >= 'a' && d <= 'z') { v = d - 'a' + 10; }
+            else if (d >= 'A' && d <= 'Z') { v = d - 'A' + 10; }
+            else { break; }
+            if (v >= radix) { break; }
+            value = value * radix + v;
+            if (signed && value > 0x7FFFFFFFL) { value = 0x7FFFFFFFL; }
+            if (!signed && value > 0xFFFFFFFFL) { value = 0xFFFFFFFFL; }
+            digits++; i++;
+        }
+        if (digits == 0) {
+            if (endptrAddr != 0) { writeIntLE(memory, endptrAddr, ptr); }
+            return 0;
+        }
+        if (endptrAddr != 0) { writeIntLE(memory, endptrAddr, ptr + i); }
+        if (negative) { value = -value; }
+        return (int) value;
+    }
+
+    // | printf/sprintf/snprintf - formatting engine over guest RAM
 
     private int libcArgReg, libcArgSpOff;
 
@@ -1432,26 +2051,26 @@ public class ELF implements CommandListener {
             
             int instructionCount = 0;
             while (running && pc < memory.length - 3 && midlet.sys.containsKey(pid)) {
-                if (instructionCount++ > 1000000) {
-                    if (midlet.debug) midlet.print("DEBUG: Stopping after 1000000 instructions", stdout, id, scope);
+                if (instructionCount++ > 200000000) {
+                    if (midlet.debug) midlet.print("DEBUG: Stopping after 200000000 instructions", stdout, id, scope);
                     break;
                 }
-                
-                // Verificar sinais pendentes
+
+                // Check pending signals
                 checkPendingSignals();
                 
-                // Debug avançado
+                // Advanced debug
                 if (midlet.debug && instructionCount % 10000 == 0) {
                     midlet.print("DEBUG: PC=" + toHex(pc) + ", a7=" + registers[REG_A7], stdout, id, scope);
                 }
                 
-                // Executar instrução com cache
+                // Execute instruction
                 int instruction = fetchInstruction(pc);
                 if (midlet.debug && instructionCount < 10) {
                     midlet.print("DEBUG: Instr at PC " + toHex(pc) + ": " + toHex(instruction), stdout, id, scope);
                 }
                 pc += 4;
-                
+
                 try {
                     executeInstruction(instruction);
                 } catch (Exception e) {
@@ -1481,8 +2100,24 @@ public class ELF implements CommandListener {
         return ITEM;
     }
 
+    // Run from a cloned state (used by fork/clone). Does not reset running/pc.
+    public void runFromFork() {
+        try {
+            int instructionCount = 0;
+            while (running && pc < memory.length - 3 && midlet.sys.containsKey(pid)) {
+                if (instructionCount++ > 200000000) { break; }
+                checkPendingSignals();
+                int instruction = fetchInstruction(pc);
+                pc += 4;
+                try { executeInstruction(instruction); }
+                catch (Exception e) { handleSignal(SIGSEGV); running = false; break; }
+            }
+        } catch (Throwable e) { running = false; }
+        finally { if (!uiWaiting) { executeFiniFunctions(); cleanup(); } }
+    }
+
     private int fetchInstruction(int addr) { return readIntLE(memory, addr); }
-    // ===== Núcleo RV32IM =====
+    // ===== RV32IM Core =====
     private int getReg(int r) { return (r == 0) ? 0 : registers[r]; }
     private void setReg(int r, int v) { if (r != 0) { registers[r] = v; } }
 
@@ -1584,7 +2219,7 @@ public class ELF implements CommandListener {
     }
     private void rvOp(int rd, int funct3, int funct7, int rs1, int rs2) {
         int a = getReg(rs1), b = getReg(rs2), v;
-        if (funct7 == 0x01) { rvMulDiv(rd, funct3, a, b); return; } // Extensao M
+        if (funct7 == 0x01) { rvMulDiv(rd, funct3, a, b); return; } // M extension
         switch (funct3) {
             case 0: v = (funct7 == 0x20) ? a - b : a + b; break; // SUB/ADD
             case 1: v = a << (b & 0x1F); break; // SLL
@@ -1708,7 +2343,7 @@ public class ELF implements CommandListener {
     
     private void processDynamicSegment(byte[] elfData, int phdrOffset) {
         int p_offset = readIntLE(elfData, phdrOffset + 4), p_vaddr = readIntLE(elfData, phdrOffset + 8), p_filesz = readIntLE(elfData, phdrOffset + 16);
-        if (midlet.debug) { midlet.print("Dynamic segment at " + toHex(p_vaddr), stdout, id, scope); } 
+        if (midlet.debug) { midlet.print("Dynamic segment at " + toHex(p_vaddr), stdout, id, scope); }
 
         for (int offset = 0; offset < p_filesz; offset += 8) {
             int tag = readIntLE(elfData, p_offset + offset), val = readIntLE(elfData, p_offset + offset + 4);
@@ -1737,8 +2372,8 @@ public class ELF implements CommandListener {
         int dynsymAddr = ((Integer)elfInfo.get("dynsym")).intValue(), dynstrAddr = ((Integer)elfInfo.get("dynstr")).intValue(), symentSize = elfInfo.containsKey("syment") ? ((Integer) elfInfo.get("syment")).intValue() : 16;
         
         dynSymNames.removeAllElements();
-        // Processar símbolos (a entrada 0 do dynsym é o symbolo nulo; o numero
-        // de entradas vem do DT_HASH quando presente — nchain).
+        // Process symbols (dynsym entry 0 is the null symbol; the number
+        // of entries comes from DT_HASH when present - nchain).
         int symOffset = dynsymAddr;
         int maxSym = elfInfo.containsKey("nchain") ? ((Integer) elfInfo.get("nchain")).intValue() : 4096;
         if (maxSym <= 0 || maxSym > 4096) { maxSym = 4096; }
@@ -1833,8 +2468,8 @@ public class ELF implements CommandListener {
         }
     }
 
-    // Binding PLT sem lazy resolver: simbolos nao resolvidos deixam o slot GOT
-    // zerado; toda resolucao suportada e feita eager em processRelocations.
+    // PLT binding without a lazy resolver: unresolved symbols leave the GOT slot
+    // zeroed; all supported resolution is done eagerly in processRelocations.
     private void setupLazyBinding(int gotOffset, int symIndex, int slotIndex) {
         writeIntLE(memory, gotOffset, 0);
         if (midlet.debug) { midlet.print("PLT unresolved slot " + slotIndex + " at GOT " + toHex(gotOffset), stdout, id, scope); }
@@ -1849,7 +2484,7 @@ public class ELF implements CommandListener {
             if (value != 0) { return new Integer(value); }
         }
 
-        // R_RISCV_COPY: definicoes do executavel (simbolos copiados) preemptam as libs
+        // R_RISCV_COPY: executable definitions (copied symbols) preempt the libs
         if (copyRelocs.containsKey(name)) { return new Integer(((Integer) copyRelocs.get(name)).intValue()); }
 
         for (int i = 0; i < loadedLibraries.size(); i++) {
@@ -1863,7 +2498,7 @@ public class ELF implements CommandListener {
             }
         }
         
-        // Criar stub se for syscall
+        // Create a stub if it is a syscall
         if (name.startsWith("sys_")) { return new Integer(createSyscallStub(name)); }
         
         return null;
@@ -1933,7 +2568,7 @@ public class ELF implements CommandListener {
         elfInfo.put("argc", new Integer(argsVec.size()));
         if (argsVec.size() > 0) { elfInfo.put("argv0", argsVec.elementAt(0)); }
         
-        // Configurar stack pointer
+        // Set up stack pointer
         registers[REG_SP] = sp;
         
         if (midlet.debug) {
@@ -1968,7 +2603,7 @@ public class ELF implements CommandListener {
     private int createSimpleStub(int size) { int stubAddr = findFreeMemoryRegion(size); if (stubAddr == 0) { return 0; } writeIntLE(memory, stubAddr, 0x00000513); writeIntLE(memory, stubAddr + 4, 0x00000073); writeIntLE(memory, stubAddr + 8, 0x00008067); return stubAddr; }
     private int createSyscallStub(String name) { int stubAddr = findFreeMemoryRegion(32); if (stubAddr == 0) { return 0; } int syscallNum = mapSyscallName(name); writeIntLE(memory, stubAddr, ((syscallNum & 0xFFF) << 20) | (17 << 7) | 0x13); writeIntLE(memory, stubAddr + 4, 0x00000073); writeIntLE(memory, stubAddr + 8, 0x00008067); return stubAddr; }
 
-    private int mapSyscallName(String name) { if (name.equals("exit") || name.indexOf("exit") != -1) { return SYS_EXIT; } if (name.equals("write") || name.indexOf("write") != -1) {  return SYS_WRITE; } if (name.equals("read") || name.indexOf("read") != -1) { return SYS_READ; } if (name.equals("open") || name.indexOf("open") != -1) { return SYS_OPEN; } if (name.equals("close") || name.indexOf("close") != -1) { return SYS_CLOSE; } if (name.equals("brk") || name.indexOf("brk") != -1) { return SYS_BRK; } if (name.equals("fork") || name.indexOf("fork") != -1) { return SYS_FORK; } if (name.equals("execve") || name.indexOf("exec") != -1) { return SYS_EXECVE; } return 0; }
+    private int mapSyscallName(String name) { if (name.equals("exit") || name.indexOf("exit") != -1) { return SYS_EXIT; } if (name.equals("write") || name.indexOf("write") != -1) { return SYS_WRITE; } if (name.equals("read") || name.indexOf("read") != -1) { return SYS_READ; } if (name.equals("openat") || name.indexOf("open") != -1) { return SYS_OPENAT; } if (name.equals("close") || name.indexOf("close") != -1) { return SYS_CLOSE; } if (name.equals("brk") || name.indexOf("brk") != -1) { return SYS_BRK; } if (name.equals("clone") || name.indexOf("fork") != -1) { return SYS_CLONE; } if (name.equals("execve") || name.indexOf("exec") != -1) { return SYS_EXECVE; } return 0; }
     
     // Syscalls Handler
     // |
@@ -1978,7 +2613,7 @@ public class ELF implements CommandListener {
         int savedPC = pc;
 
         switch (number) {
-            case SYS_FORK:
+            case SYS_CLONE:
                 handleFork();
                 break;
                 
@@ -1990,20 +2625,17 @@ public class ELF implements CommandListener {
                 handleRead();
                 break;
                 
-            case SYS_OPEN:
-                handleOpen();
+            case SYS_OPENAT:
+                handleOpenAt();
                 break;
                 
             case SYS_CLOSE:
                 handleClose();
                 break;
                 
-            case SYS_CREAT:
-                handleCreat();
-                break;
-                
-            case SYS_TIME:
-                handleTime();
+            case SYS_CLOCK_GETTIME:
+            case SYS_CLOCK_NANOSLEEP:
+                handleClockGettime();
                 break;
                 
             case SYS_CHDIR:
@@ -2011,6 +2643,7 @@ public class ELF implements CommandListener {
                 break;
                 
             case SYS_EXIT:
+            case SYS_EXIT_GROUP:
                 handleExit();
                 break;
                 
@@ -2038,11 +2671,8 @@ public class ELF implements CommandListener {
                 handleGetppid();
                 break;
                 
-            case SYS_GETUID32:
-                handleGetuid();
-                break;
-                
-            case SYS_GETEUID32:
+            case SYS_GETUID:
+            case SYS_GETEUID:
                 handleGetuid();
                 break;
                 
@@ -2050,16 +2680,12 @@ public class ELF implements CommandListener {
                 handleExecve();
                 break;
                 
-            case SYS_MKDIR:
-                handleMkdir();
+            case SYS_MKDIRAT:
+                handleMkdirat();
                 break;
                 
-            case SYS_RMDIR:
-                handleRmdir();
-                break;
-                
-            case SYS_STAT:
-                handleStat();
+            case SYS_NEWFSTATAT:
+                handleNewfstatat();
                 break;
                 
             case SYS_FSTAT:
@@ -2081,8 +2707,17 @@ public class ELF implements CommandListener {
             case SYS_LSEEK:
                 handleLseek();
                 break;
+            case SYS_READV:
+            case SYS_PREAD64:
+                handleRead(); // best-effort: treat as read(fd,buf,count)
+                break;
+            case SYS_WRITEV:
+            case SYS_PWRITE64:
+            case SYS_SENDFILE:
+                handleWrite();
+                break;
                 
-            case SYS_GETDENTS:
+            case SYS_GETDENTS64:
                 handleGetdents();
                 break;
                 
@@ -2090,12 +2725,12 @@ public class ELF implements CommandListener {
                 handleDup();
                 break;
                 
-            case SYS_DUP2:
+            case SYS_DUP3:
                 handleDup2();
                 break;
                 
-            case SYS_UNLINK:
-                handleUnlink();
+            case SYS_UNLINKAT:
+                handleUnlinkat();
                 break;
                 
             case SYS_MMAP:
@@ -2130,15 +2765,15 @@ public class ELF implements CommandListener {
                 handleFcntl();
                 break;
                 
-            case SYS_FTRUNCATE:
+            case 46: /* SYS_ftruncate (rv32) */
                 handleFtruncate();
                 break;
                 
-            case SYS_TRUNCATE:
+            case 45: /* SYS_truncate (rv32) */
                 handleTruncate();
                 break;
                 
-            case SYS_GETRLIMIT:
+            case SYS_PRLIMIT64:
                 handleGetrlimit();
                 break;
                 
@@ -2156,12 +2791,6 @@ public class ELF implements CommandListener {
                 break;
             case SYS_CONNECT:
                 handleConnect();
-                break;
-            case SYS_SEND:
-                handleSend();
-                break;
-            case SYS_RECV:
-                handleRecv();
                 break;
             case SYS_BIND:
                 handleBind();
@@ -2211,20 +2840,48 @@ public class ELF implements CommandListener {
             case SYS_NANOSLEEP:
                 handleNanosleep();
                 break;
-            case SYS_PIPE:
-                registers[REG_A0] = -38; //handlePipe();
+            case SYS_PIPE2:
+                handlePipe2();
                 break;
-            case SYS_SELECT:
-                handleSelect();
+            case SYS_ALARM:
+                handleAlarm();
                 break;
-            case SYS_POLL:
-                handlePoll();
+            case SYS_GETRANDOM:
+                handleGetrandom();
                 break;
+            case SYS_WAIT4:
+                handleWait4();
+                break;
+            case SYS_STATX:
+                registers[REG_A0] = -38; // ENOSYS
+                break;
+            case SYS_FACCESSAT:
+            case SYS_FACCESSAT2:
+                handleFaccessat();
+                break;
+            case SYS_UMASK:
+                registers[REG_A0] = processUmask;
+                processUmask = registers[REG_A1] & 0777;
+                break;
+            case SYS_SETSID:
+                handleSetsid();
+                break;
+            case SYS_GETRUSAGE:
+                handleGetrusage();
+                break;
+            case SYS_READLINKAT:
+                handleReadlinkat();
+                break;
+            case SYS_GETGID:
+            case SYS_GETEGID:
+                registers[REG_A0] = 0;
+                break;
+
             case SYS_FSYNC:
                 handleFsync();
                 break;
             default:
-                registers[REG_A0] = -38; // ENOSYS - Syscall não implementada
+                registers[REG_A0] = -38; // ENOSYS - Unimplemented syscall
                 if (midlet.debug) { midlet.print("Unimplemented syscall: " + number, stdout, id, scope); }
                 break;
         }
@@ -2232,7 +2889,109 @@ public class ELF implements CommandListener {
     // |
     // | Kernel
     // | (Process)
-    private void handleFork() { registers[REG_A0] = -1; }
+    private void handleFork() { handleCloneSyscall(); }
+    private void handleCloneSyscall() {
+        // Minimal fork/clone: clone current execution state into a child process.
+        // Returns child pid to parent, 0 to child.
+        try {
+            ELF child = cloneForFork();
+            final String childPid = child.pid;
+            final ELF childElf = child;
+            midlet.sys.put(childPid, child.proc);
+            new Thread(new Runnable() { public void run() {
+                try { childElf.runFromFork(); }
+                catch (Throwable e) { childElf.running = false; }
+                if (midlet.sys.containsKey(childPid)) {
+                    childElf.proc.exited = true;
+                    childElf.proc.exitStatus = childElf.registers[REG_A0];
+                    midlet.exited.put(childPid, childElf.proc);
+                    midlet.sys.remove(childPid);
+                }
+            } }, "ELF-fork-" + childPid).start();
+            registers[REG_A0] = Integer.parseInt(childPid);
+        } catch (Throwable e) {
+            registers[REG_A0] = -1;
+        }
+    }
+    private ELF cloneForFork() {
+        String childPid = midlet.genpid();
+        Hashtable childScope = midlet.cloneScope(scope);
+        Hashtable childArgs = args == null ? new Hashtable() : cloneHashtable(args);
+        Process childProc = new Process(midlet, "elf", (String) scope.get("PWD"), midlet.getUser(id), id, childPid, stdout, childArgs, childScope);
+        childProc.parentPid = pid;
+        childProc.name = proc != null ? proc.name : "elf";
+        ELF c = new ELF(midlet, childArgs, stdout, childScope, id, childPid, childProc);
+        c.proc = childProc;
+        childProc.elf = c;
+        // copy core execution state
+        c.memory = new byte[memory.length];
+        System.arraycopy(memory, 0, c.memory, 0, memory.length);
+        c.registers = new int[registers.length];
+        System.arraycopy(registers, 0, c.registers, 0, registers.length);
+        c.signalHandlers = new int[signalHandlers.length];
+        System.arraycopy(signalHandlers, 0, c.signalHandlers, 0, signalHandlers.length);
+        c.pc = pc;
+        c.running = true;
+        c.stackPointer = stackPointer;
+        c.nextFd = nextFd;
+        c.processUmask = processUmask;
+        c.hostName = hostName;
+        c.alarmLeft = alarmLeft;
+        c.heapStart = heapStart;
+        c.heapEnd = heapEnd;
+        c.libcHeapFree = libcHeapFree;
+        c.libcHeapTop = libcHeapTop;
+        c.libcHeapRegionEnd = libcHeapRegionEnd;
+        c.libcHeapRegionStart = libcHeapRegionStart;
+        c.memoryWarningShown = memoryWarningShown;
+        c.pltGotAddr = pltGotAddr;
+        c.dynamicSectionAddr = dynamicSectionAddr;
+        c.gotBase = gotBase;
+        c.uiWaiting = false;
+        c.cleaned = false;
+        c.nextUiHandle = nextUiHandle;
+        c.nextJmpBufId = nextJmpBufId;
+        c.elfInfo = elfInfo == null ? null : cloneHashtable(elfInfo);
+        c.args = childArgs;
+        // copy tables (shallow: fds/streams are shared, which is expected for fork)
+        c.allocatedBlocks = cloneHashtable(allocatedBlocks);
+        c.fileDescriptors = cloneHashtable(fileDescriptors);
+        c.socketDescriptors = cloneHashtable(socketDescriptors);
+        c.socketReaders = new Hashtable();
+        c.jmpBufs = cloneHashtable(jmpBufs);
+        c.memoryMappings = cloneVectorShallow(memoryMappings);
+        c.signalStack = cloneVectorShallow(signalStack);
+        c.uiObjects = cloneHashtable(uiObjects);
+        c.uiHandles = cloneHashtable(uiHandles);
+        c.uiEvents = new Vector();
+        c.dynamicSymbols = cloneHashtable(dynamicSymbols);
+        c.neededLibraries = cloneHashtable(neededLibraries);
+        c.globalSymbols = globalSymbols; // shared symbol cache
+        c.sharedObjectMappings = cloneVectorShallow(sharedObjectMappings);
+        c.loadedLibraries = cloneVectorShallow(loadedLibraries);
+        c.dynSymNames = cloneVectorShallow(dynSymNames);
+        c.copyRelocs = cloneHashtable(copyRelocs);
+        c.libSymSizes = cloneHashtable(libSymSizes);
+        c.futexWaiters = cloneHashtable(futexWaiters);
+        // child sees return value 0
+        c.registers[REG_A0] = 0;
+        return c;
+    }
+    private Vector cloneVectorShallow(Vector v) {
+        Vector n = new Vector();
+        if (v == null) return n;
+        for (int i = 0; i < v.size(); i++) { n.addElement(v.elementAt(i)); }
+        return n;
+    }
+    private Hashtable cloneHashtable(Hashtable h) {
+        Hashtable n = new Hashtable();
+        if (h == null) return n;
+        for (Enumeration e = h.keys(); e.hasMoreElements(); ) {
+            Object k = e.nextElement();
+            n.put(k, h.get(k));
+        }
+        return n;
+    }
     private void handleExecve() {
         int pathAddr = registers[REG_A0], argvAddr = registers[REG_A1], envpAddr = registers[REG_A2];
         if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -1; return; }
@@ -2345,15 +3104,15 @@ public class ELF implements CommandListener {
             return;
         }
         
-        // Para sinais que podem ser ignorados ou manipulados
+        // For signals that can be ignored or handled
         if (sig == SIGINT || sig == SIGCONT || sig == SIGSTOP) {
-            // Enviar sinal para o processo (simulado)
+            // Send signal to the process (simulated)
             if (procObj instanceof Hashtable) {
                 Hashtable proc = (Hashtable) procObj;
                 if (proc.containsKey("elf")) {
                     ELF elf = (ELF) proc.get("elf");
-                    // Em uma implementação real, armazenaríamos o sinal pendente
-                    // e o processaríamos na próxima syscall ou no retorno de syscall
+                    // In a real implementation, we would store the pending signal
+                    // and process it at the next syscall or on syscall return
                 }
             }
             registers[REG_A0] = 0;
@@ -2415,6 +3174,11 @@ public class ELF implements CommandListener {
             if (target != null) { midlet.display.setCurrent(target); }
             else { midlet.destroyApp(true); }
         }
+
+        // The ELF instance may stay referenced via proc.elf in the exited
+        // table, so release guest RAM as soon as execution ends.
+        memory = null;
+        signalStack.removeAllElements();
     }
     // |
     private void handleGetpid() { try { int pidValue = Integer.parseInt(this.pid); registers[REG_A0] = pidValue; } catch (NumberFormatException e) { registers[REG_A0] = 1; } }
@@ -2488,7 +3252,7 @@ public class ELF implements CommandListener {
         if (newBrk < heapStart) { registers[REG_A0] = -1; return; }
 
         newBrk = (newBrk + 4095) & ~4095;
-        if (newBrk > memory.length) { registers[REG_A0] = -12; return; }
+        if (newBrk > memory.length) { reportMemoryExhausted(); registers[REG_A0] = -12; return; }
         if (newBrk < heapEnd) {
             Vector keysToRemove = new Vector();
             Enumeration keys = allocatedBlocks.keys();
@@ -2509,28 +3273,28 @@ public class ELF implements CommandListener {
         int jmpBufPtr = registers[REG_A0];
         if (jmpBufPtr + 132 > memory.length) { registers[REG_A0] = -14; return; }
         
-        // Salvar registradores no jmp_buf
+        // Save registers into the jmp_buf
         for (int i = 0; i < 32; i++) { writeIntLE(memory, jmpBufPtr + i * 4, registers[i]); }
         
-        // Salvar PC atual (é o endereço de retorno de setjmp)
+        // Save current PC (it is the setjmp return address)
         writeIntLE(memory, jmpBufPtr + 128, pc);
         
         int jmpBufId = nextJmpBufId++;
         jmpBufs.put(new Integer(jmpBufId), new Integer(jmpBufPtr));
         
-        registers[REG_A0] = 0; // Primeira chamada retorna 0
+        registers[REG_A0] = 0; // First call returns 0
     }
     private void handleLongjmp() {
         int jmpBufPtr = registers[REG_A0], val = registers[REG_A1];
         if (jmpBufPtr + 132 > memory.length) { running = false; return; }
         
-        // Restaurar registradores
+        // Restore registers
         for (int i = 0; i < 32; i++) { registers[i] = readIntLE(memory, jmpBufPtr + i * 4); }
         
-        // Restaurar PC
+        // Restore PC
         pc = readIntLE(memory, jmpBufPtr + 128);
         
-        // Retornar valor não-zero
+        // Return a non-zero value
         registers[REG_A0] = (val == 0) ? 1 : val;
     }
     // |
@@ -2549,30 +3313,30 @@ public class ELF implements CommandListener {
         switch (request) {
             case TCGETS:
             case TIOCGWINSZ:
-                // Retornar estrutura terminal (simplificada)
+                // Return terminal structure (simplified)
                 if (argp >= 0 && argp + 8 < memory.length) {
-                    // Preencher com valores padrão
+                    // Fill with default values
                     for (int i = 0; i < 8; i++) {
                         memory[argp + i] = 0;
                     }
                     // 80x25 terminal
-                    memory[argp] = 80; // colunas
-                    memory[argp + 2] = 25; // linhas
+                    memory[argp] = 80; // columns
+                    memory[argp + 2] = 25; // rows
                 }
                 registers[REG_A0] = 0;
                 break;
                 
             case TCSETS:
             case TIOCSWINSZ:
-                // Ignorar - terminal não configurável
+                // Ignore - terminal not configurable
                 registers[REG_A0] = 0;
                 break;
                 
             case FIONREAD:
-                // Retornar bytes disponíveis para leitura
+                // Return bytes available for reading
                 int bytesAvailable = 0;
                 if (fd == 0) {
-                    // stdin - sempre 0 por enquanto
+                    // stdin - always 0 for now
                     bytesAvailable = 0;
                 } else if (fileDescriptors.containsKey(fdKey)) {
                     Object stream = fileDescriptors.get(fdKey);
@@ -2591,7 +3355,7 @@ public class ELF implements CommandListener {
                 break;
                 
             default:
-                // IOCTL não suportado
+                // Unsupported IOCTL
                 registers[REG_A0] = -25; // ENOTTY
                 break;
         }
@@ -2616,26 +3380,24 @@ public class ELF implements CommandListener {
     // |
     // | File System
     // | (Directories)
-    private void handleMkdir() {
-        int pathAddr = registers[REG_A0], mode = registers[REG_A1];
+    private void handleMkdirat() {
+        // mkdirat(dirfd, path, mode)
+        int dirfd = registers[REG_A0];
+        int pathAddr = registers[REG_A1], mode = registers[REG_A2];
 
-        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -1; return; }
-
-        StringBuffer pathBuf = new StringBuffer();
-        int i = 0;
-        while (pathAddr + i < memory.length && memory[pathAddr + i] != 0 && i < 256) { pathBuf.append((char)(memory[pathAddr + i] & 0xFF)); i++; }
-        String path = pathBuf.toString();
-
-        if (path.startsWith("/mnt/")) {
+        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -14; return; }
+        String path = resolveAtPath(dirfd, readGuestCString(pathAddr, 256));
+        String full = midlet.joinpath(path, scope);
+        if (full.startsWith("/mnt/")) {
             try {
-                FileConnection conn = (FileConnection) Connector.open("file:///" + path.substring(5), Connector.READ_WRITE);
+                FileConnection conn = (FileConnection) Connector.open("file:///" + full.substring(5), Connector.READ_WRITE);
                 if (conn.exists()) {
                     conn.close();
                     registers[REG_A0] = -17; // EEXIST
                     return;
                 }
                 conn.mkdir(); conn.close();
-                registers[REG_A0] = 0; // Sucesso
+                registers[REG_A0] = 0; // Success
             } catch (Exception e) { registers[REG_A0] = -1; }
         } else { registers[REG_A0] = -38; return; }
     }
@@ -2662,7 +3424,7 @@ public class ELF implements CommandListener {
                 }
                 
                 conn.delete(); conn.close();
-                registers[REG_A0] = 0; // Sucesso
+                registers[REG_A0] = 0; // Success
             } catch (Exception e) { registers[REG_A0] = -1; }
         } else { registers[REG_A0] = -38; }
     }
@@ -2710,7 +3472,7 @@ public class ELF implements CommandListener {
                 dirExists = conn.exists() && conn.isDirectory();
                 conn.close();
             } catch (Exception e) { dirExists = false; }
-        } else if (midlet.fs.containsKey(fullPath)) { dirExists = true; }
+        } else if (midlet.fs.containsKey(fullPath) || midlet.isHomeDirectory(fullPath)) { dirExists = true; }
         
         if (dirExists) { scope.put("PWD", fullPath); registers[REG_A0] = 0; }
         else { registers[REG_A0] = -2; }
@@ -2723,13 +3485,13 @@ public class ELF implements CommandListener {
         Integer fdKey = new Integer(fd);
         if (!fileDescriptors.containsKey(fdKey) && fd != 0 && fd != 1 && fd != 2) { registers[REG_A0] = -9; return; }
         
-        // Obter caminho do diretório a partir do file descriptor
+        // Get directory path from the file descriptor
         String dirPath = null;
         if (fileDescriptors.containsKey(fdKey)) {
             Object obj = fileDescriptors.get(fdKey);
             if (obj instanceof String) { dirPath = (String) obj; }
             else if (obj instanceof StringBuffer) {
-                // Verificar se há caminho associado
+                // Check if there is an associated path
                 String pathKey = fd + ":path";
                 if (fileDescriptors.containsKey(pathKey)) { dirPath = (String) fileDescriptors.get(pathKey); }
             }
@@ -2737,11 +3499,11 @@ public class ELF implements CommandListener {
         
         if (dirPath == null) { registers[REG_A0] = -20; return; }
         
-        // Normalizar caminho (garantir que termina com /)
+        // Normalize path (ensure it ends with /)
         String pwd = midlet.joinpath(dirPath, scope);
         if (!pwd.endsWith("/")) { pwd = pwd + "/"; }
         
-        // Coletar arquivos em um Vector
+        // Collect files into a Vector
         Vector fileList = new Vector();
         
         try {
@@ -2775,8 +3537,8 @@ public class ELF implements CommandListener {
             }
         } catch (Exception e) { registers[REG_A0] = -1; return; }
         
-        // Estrutura linux_dirent simplificada
-        // d_ino (4 bytes), d_off (4 bytes), d_reclen (2 bytes), d_name (variável)
+        // Simplified linux_dirent structure
+        // d_ino (4 bytes), d_off (4 bytes), d_reclen (2 bytes), d_name (variable)
         int offset = 0, written = 0;
         
         for (int i = 0; i < fileList.size(); i++) {
@@ -2784,15 +3546,15 @@ public class ELF implements CommandListener {
             byte[] nameBytes = fileName.getBytes();
             int nameLen = nameBytes.length;
             
-            // Tamanho do registro: 4 + 4 + 2 + nameLen + 1 (null terminator)
+            // Record size: 4 + 4 + 2 + nameLen + 1 (null terminator)
             int reclen = 10 + nameLen + 1;
             
-            // Verificar se cabe no buffer
+            // Check if it fits in the buffer
             if (offset + reclen > count || dirp + offset + reclen > memory.length) { break; }
             
             
-            writeIntLE(memory, dirp + offset, i + 1); // d_ino (inode number - simplificado)
-            writeIntLE(memory, dirp + offset + 4, offset + reclen); // d_off (offset - simplificado) 
+            writeIntLE(memory, dirp + offset, i + 1); // d_ino (inode number - simplified)
+            writeIntLE(memory, dirp + offset + 4, offset + reclen); // d_off (offset - simplified)
             writeShortLE(memory, dirp + offset + 8, (short)reclen); // d_reclen
             
             // d_name
@@ -2811,7 +3573,7 @@ public class ELF implements CommandListener {
         
         if (!fileDescriptors.containsKey(oldKey) && oldfd != 0 && oldfd != 1 && oldfd != 2) { registers[REG_A0] = -9; return; }
         
-        // Encontrar novo fd
+        // Find new fd
         int newfd = nextFd++;
         while (fileDescriptors.containsKey(new Integer(newfd))) { newfd++; }
 
@@ -2827,7 +3589,7 @@ public class ELF implements CommandListener {
         
         if (!fileDescriptors.containsKey(oldKey) && oldfd != 0 && oldfd != 1 && oldfd != 2) { registers[REG_A0] = -9; return; }
         
-        // Fechar newfd se estiver aberto
+        // Close newfd if open
         Integer newKey = new Integer(newfd);
         if (fileDescriptors.containsKey(newKey)) {
             Object stream = fileDescriptors.get(newKey);
@@ -2838,21 +3600,149 @@ public class ELF implements CommandListener {
             fileDescriptors.remove(newKey);
         }
         
-        // Duplicar
+        // Duplicate
         if (oldfd == 0 || oldfd == 1 || oldfd == 2) { fileDescriptors.put(newKey, (oldfd == 1 || oldfd == 2) ? stdout : null); }
         else { fileDescriptors.put(newKey, fileDescriptors.get(oldKey)); }
         
         registers[REG_A0] = newfd;
     }
     // | (Operations)
-    private void handleCreat() {
-        // creat(path, mode) é equivalente a open(path, O_CREAT | O_WRONLY | O_TRUNC, mode)
-        int pathAddr = registers[REG_A0], mode = registers[REG_A1];
-        
-        registers[REG_A1] = O_CREAT | O_WRONLY | O_TRUNC;
-        registers[REG_A2] = mode;
-        
-        handleOpen();
+    private void handleOpenAt() {
+        // openat(dirfd, path, flags, mode) - Linux generic syscall
+        int dirfd = registers[REG_A0];
+        int pathAddr = registers[REG_A1], flags = registers[REG_A2], mode = registers[REG_A3];
+        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -14; return; }
+        String path = readGuestCString(pathAddr, 256);
+        if (path.length() == 0) { registers[REG_A0] = -2; return; }
+        String resolved = path;
+        if (path.charAt(0) != '/') {
+            if (dirfd == -100) { // AT_FDCWD
+                resolved = path;
+            } else {
+                Integer fdKey = new Integer(dirfd);
+                Object obj = fileDescriptors.get(fdKey);
+                String base = null;
+                if (obj instanceof String) base = (String) obj;
+                else {
+                    String pathKey = dirfd + ":path";
+                    if (fileDescriptors.containsKey(pathKey)) base = (String) fileDescriptors.get(pathKey);
+                }
+                if (base != null) { resolved = base + (base.endsWith("/") ? "" : "/") + path; }
+                else { resolved = path; }
+            }
+        }
+        // store resolved path in a temp guest buffer on stack is not safe; pass via scope temp
+        // Instead, write path into memory at a scratch location? Simpler: use a Java-side open helper.
+        registers[REG_A0] = openPath(resolved, flags, mode);
+    }
+    private void handleNewfstatat() {
+        // newfstatat(dirfd, path, statbuf, flags)
+        int dirfd = registers[REG_A0];
+        int pathAddr = registers[REG_A1];
+        int statbuf = registers[REG_A2];
+        int flags = registers[REG_A3];
+        if (pathAddr == 0) { registers[REG_A0] = -14; return; }
+        String path = readGuestCString(pathAddr, 256);
+        // AT_EMPTY_PATH (0x1000) with empty path => fstat(dirfd)
+        if ((path == null || path.length() == 0) && (flags & 0x1000) != 0) {
+            registers[REG_A0] = dirfd; registers[REG_A1] = statbuf;
+            handleFstat();
+            return;
+        }
+        String resolved = path;
+        if (path != null && path.length() > 0 && path.charAt(0) != '/' && dirfd != -100) {
+            Integer fdKey = new Integer(dirfd);
+            Object obj = fileDescriptors.get(fdKey);
+            String base = (obj instanceof String) ? (String) obj : null;
+            if (base != null) resolved = base + (base.endsWith("/") ? "" : "/") + path;
+        }
+        // stage as stat(path, buf): a0=pathPtr (we need to fake by writing resolved into memory?)
+        // easiest: implement inline stat by path string
+        doStatPath(resolved, statbuf);
+    }
+    private void doStatPath(String path, int statbufAddr) {
+        if (statbufAddr < 0 || statbufAddr >= memory.length) { registers[REG_A0] = -14; return; }
+        for (int i = 0; i < 144 && statbufAddr + i < memory.length; i++) { memory[statbufAddr + i] = 0; }
+        int st_mode = 0;
+        boolean isDir = isElfDirectory(path);
+        if (isDir) { st_mode = S_IFDIR | S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH; }
+        else { st_mode = 0100644; }
+        writeIntLE(memory, statbufAddr + 0, 1);   // st_dev
+        writeIntLE(memory, statbufAddr + 4, 1);   // st_ino
+        writeIntLE(memory, statbufAddr + 8, st_mode);
+        writeIntLE(memory, statbufAddr + 12, 1);  // st_nlink
+        writeIntLE(memory, statbufAddr + 16, 0);  // st_uid
+        writeIntLE(memory, statbufAddr + 20, 0);  // st_gid
+        int st_size = 0;
+        if (!isDir) {
+            try { InputStream is = midlet.getInputStream(path, scope); if (is != null) { int a = is.available(); if (a > 0) st_size = a; is.close(); } } catch (Exception e) { }
+        }
+        writeIntLE(memory, statbufAddr + 32, st_size);
+        writeIntLE(memory, statbufAddr + 36, 4096);
+        writeIntLE(memory, statbufAddr + 44, (st_size + 511) / 512);
+        registers[REG_A0] = 0;
+    }
+    private void handlePipe2() {
+        // pipe2(pipefd[2], flags) - flags ignored
+        int pipefd = registers[REG_A0];
+        handlePipe(); // handlePipe reads a0 as pipefd
+        // handlePipe already uses registers[REG_A0] for addr and sets return
+    }
+    private void handlePselect6() { registers[REG_A0] = 0; }
+    private void handlePpoll() { registers[REG_A0] = 0; }
+
+    private int openPath(String path, int flags, int mode) {
+        try {
+            int accmode = flags & (O_RDONLY | O_WRONLY | O_RDWR);
+            boolean forReading = accmode == O_RDONLY || accmode == O_RDWR,
+                    forWriting = accmode == O_WRONLY || accmode == O_RDWR,
+                    create = (flags & O_CREAT) != 0, append = (flags & O_APPEND) != 0,
+                    truncate = (flags & O_TRUNC) != 0, isDirectory = (flags & O_DIRECTORY) != 0;
+
+            String fullPath = midlet.joinpath(path, scope);
+            if (isDirectory) {
+                boolean isDir = false;
+                String dir = fullPath;
+                while (dir.length() > 1 && dir.endsWith("/")) { dir = dir.substring(0, dir.length() - 1); }
+                if (dir.equals("/") || dir.equals("/home") || dir.equals("/tmp") || dir.equals("/bin") || dir.equals("/etc") || dir.equals("/lib") || dir.equals("/boot") || dir.equals("/dev")) { isDir = true; }
+                else if (dir.equals("/proc") || dir.startsWith("/proc/")) { isDir = true; }
+                else if (dir.equals("/mnt")) { isDir = true; }
+                else if (dir.startsWith("/mnt/")) {
+                    try { FileConnection conn = (FileConnection) Connector.open("file:///" + dir.substring(5), Connector.READ); isDir = conn.exists() && conn.isDirectory(); conn.close(); } catch (Exception e) { isDir = false; }
+                }
+                else if (midlet.vfsDirIndex(dir) != -1 || midlet.isHomeDirectory(dir)) { isDir = true; }
+                else if (midlet.fs.containsKey(fullPath) || midlet.fs.containsKey(dir + "/")) { isDir = true; }
+                if (isDir) {
+                    Integer fd = new Integer(nextFd++);
+                    String stored = dir.equals("/") ? "/" : dir + "/";
+                    fileDescriptors.put(fd, stored);
+                    return fd.intValue();
+                }
+                return -20;
+            }
+            if (forReading) {
+                InputStream is = midlet.getInputStream(fullPath, scope);
+                if (is != null) { Integer fd = new Integer(nextFd++); fileDescriptors.put(fd, is); return fd.intValue(); }
+                else if (create) {
+                    midlet.write(fullPath, "", id, scope);
+                    InputStream is2 = midlet.getInputStream(fullPath, scope);
+                    if (is2 != null) { Integer fd = new Integer(nextFd++); fileDescriptors.put(fd, is2); return fd.intValue(); }
+                    return -1;
+                } else { return -2; }
+            } else if (forWriting) {
+                ByteArrayOutputStream baos = new ByteArrayOutputStream();
+                if (append && !truncate) {
+                    InputStream existing = midlet.getInputStream(fullPath, scope);
+                    if (existing != null) { int b; while ((b = existing.read()) != -1) { baos.write(b); } existing.close(); }
+                }
+                Integer fd = new Integer(nextFd++);
+                fileDescriptors.put(fd, baos);
+                fileDescriptors.put(fd + ":path", fullPath);
+                fileDescriptors.put(fd + ":mode", "write");
+                return fd.intValue();
+            }
+            return -22;
+        } catch (Exception e) { return -1; }
     }
     private void handleOpen() {
         int pathAddr = registers[REG_A0], flags = registers[REG_A1], mode = registers[REG_A2];
@@ -2864,37 +3754,47 @@ public class ELF implements CommandListener {
         String path = pathBuf.toString();
         
         try {
-            boolean forReading = (flags & O_RDONLY) == O_RDONLY || (flags & O_RDWR) == O_RDWR, 
-                    forWriting = (flags & O_WRONLY) == O_WRONLY || (flags & O_RDWR) == O_RDWR, 
+            int accmode = flags & (O_RDONLY | O_WRONLY | O_RDWR);
+            boolean forReading = accmode == O_RDONLY || accmode == O_RDWR,
+                    forWriting = accmode == O_WRONLY || accmode == O_RDWR,
                     create = (flags & O_CREAT) != 0, append = (flags & O_APPEND) != 0, 
                     truncate = (flags & O_TRUNC) != 0, isDirectory = (flags & O_DIRECTORY) != 0;
 
             String fullPath = midlet.joinpath(path, scope);
             
-            // Se for diretório, tratar diferente
+            // If it is a directory, handle it differently
             if (isDirectory) {
                 boolean isDir = false;
                 
-                if (fullPath.equals("/") || fullPath.equals("/home/") || fullPath.equals("/tmp/") || fullPath.equals("/bin/") || fullPath.equals("/etc/") || fullPath.equals("/lib/") || fullPath.equals("/boot/")) { isDir = true; } 
-                else if (fullPath.startsWith("/mnt/")) {
+                // Normalize trailing slashes so "/bin", "/bin/" and "." (resolved
+                // to a PWD without trailing slash) all resolve to the same dir.
+                String dir = fullPath;
+                while (dir.length() > 1 && dir.endsWith("/")) { dir = dir.substring(0, dir.length() - 1); }
+
+                if (dir.equals("/") || dir.equals("/home") || dir.equals("/tmp") || dir.equals("/bin") || dir.equals("/etc") || dir.equals("/lib") || dir.equals("/boot") || dir.equals("/dev")) { isDir = true; }
+                else if (dir.equals("/proc") || dir.startsWith("/proc/")) { isDir = true; }
+                else if (dir.equals("/mnt")) { isDir = true; }
+                else if (dir.startsWith("/mnt/")) {
                     try {
-                        FileConnection conn = (FileConnection) Connector.open("file:///" + fullPath.substring(5), Connector.READ);
+                        FileConnection conn = (FileConnection) Connector.open("file:///" + dir.substring(5), Connector.READ);
                         isDir = conn.exists() && conn.isDirectory();
                         conn.close();
                     } catch (Exception e) { isDir = false; }
                 }
-                else if (midlet.fs.containsKey(fullPath)) { isDir = true; }
+                else if (midlet.vfsDirIndex(dir) != -1 || midlet.isHomeDirectory(dir)) { isDir = true; }
+                else if (midlet.fs.containsKey(fullPath) || midlet.fs.containsKey(dir + "/")) { isDir = true; }
                 
                 if (isDir) {
                     Integer fd = new Integer(nextFd++);
-                    fileDescriptors.put(fd, fullPath); // Armazenar caminho como String
+                    String stored = dir.equals("/") ? "/" : dir + "/";
+                    fileDescriptors.put(fd, stored); // Store path as a String
                     registers[REG_A0] = fd.intValue();
                 } 
                 else { registers[REG_A0] = -20; }
                 return;
             }
             
-            // Resto do código para arquivos...
+            // Rest of the code for files...
             if (forReading) {
                 InputStream is = midlet.getInputStream(fullPath, scope);
                 if (is != null) {
@@ -2911,10 +3811,10 @@ public class ELF implements CommandListener {
                     } else { registers[REG_A0] = -1; }
                 } else { registers[REG_A0] = -2; }
             } else if (forWriting) {
-                // Para escrita, usamos um ByteArrayOutputStream temporário
+                // For writing, we use a temporary ByteArrayOutputStream
                 ByteArrayOutputStream baos = new ByteArrayOutputStream();
                 
-                // Se for append, carregar conteúdo existente
+                // If appending, load existing content
                 if (append && !truncate) {
                     InputStream existing = midlet.getInputStream(fullPath, scope);
                     if (existing != null) {
@@ -2928,7 +3828,7 @@ public class ELF implements CommandListener {
                 fileDescriptors.put(fd, baos);
                 registers[REG_A0] = fd.intValue();
                 
-                // Guardar o caminho para uso no close/flush
+                // Store the path for use on close/flush
                 fileDescriptors.put(fd + ":path", fullPath);
             } else { registers[REG_A0] = -1; }
         } catch (Exception e) { registers[REG_A0] = -1; }
@@ -2938,7 +3838,7 @@ public class ELF implements CommandListener {
         Integer fdKey = new Integer(fd);
         
         if (fd == 0 || fd == 1 || fd == 2) {
-            // Não fechar stdin/stdout/stderr
+            // Do not close stdin/stdout/stderr
             registers[REG_A0] = 0;
             return;
         }
@@ -2971,7 +3871,7 @@ public class ELF implements CommandListener {
                     OutputStream os = (OutputStream) stream;
                     os.close();
                     
-                    // Se for ByteArrayOutputStream, salvar no arquivo
+                    // If it is a ByteArrayOutputStream, save to file
                     if (stream instanceof ByteArrayOutputStream) {
                         ByteArrayOutputStream baos = (ByteArrayOutputStream) stream;
                         String pathKey = fd + ":path";
@@ -2983,35 +3883,211 @@ public class ELF implements CommandListener {
                     }
                 }
                 
-                fileDescriptors.remove(fd);
+                fileDescriptors.remove(new Integer(fd));
                 fileDescriptors.remove(fd + ":path");
                 registers[REG_A0] = 0;
             } catch (Exception e) { registers[REG_A0] = -1; }
         } else { registers[REG_A0] = -1; }
     }
-    private void handleUnlink() {
-        int pathAddr = registers[REG_A0];
-        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -1; return; }
-        
-        StringBuffer pathBuf = new StringBuffer();
-        int i = 0;
-        while (pathAddr + i < memory.length && memory[pathAddr + i] != 0 && i < 256) {
-            pathBuf.append((char)(memory[pathAddr + i] & 0xFF));
-            i++;
-        }
-        String path = pathBuf.toString();
+    // |
+    // | Pipe (SYS_PIPE2) - in-process FIFO backed by the fd table
+    private static class PipeBuffer {
+        private byte[] buf = new byte[1024];
+        private int count = 0, read = 0;
 
-        int result = midlet.deleteFile(path, id, scope);
-        
-        // Converter código de retorno do OpenTTY para errno
-        switch (result) {
-            case 0:  registers[REG_A0] = 0; break; // Sucesso
-            case 2:  registers[REG_A0] = -22; break; // EINVAL
-            case 5:  registers[REG_A0] = -2; break; // ENOENT
-            case 13: registers[REG_A0] = -13; break; // EACCES
-            case 127: registers[REG_A0] = -2; break; // ENOENT
-            default: registers[REG_A0] = -1; break; // EPERM
+        private synchronized void write(byte[] src, int off, int n) {
+            if (n <= 0) return;
+            if (count + n > buf.length) {
+                int need = Math.max(buf.length * 2, count + n + 1024);
+                byte[] nb = new byte[need];
+                System.arraycopy(buf, 0, nb, 0, count);
+                buf = nb;
+            }
+            System.arraycopy(src, off, buf, count, n);
+            count += n;
         }
+        private synchronized int read(byte[] dst, int off, int maxN) {
+            if (read >= count) return 0;
+            int n = 0;
+            while (read < count && n < maxN && off + n < dst.length) {
+                dst[off + n] = buf[read];
+                read++;
+                n++;
+            }
+            if (read == count) { read = 0; count = 0; }
+            return n;
+        }
+    }
+    private static class PipeReadEnd { PipeBuffer pipe; PipeReadEnd(PipeBuffer pipe) { this.pipe = pipe; } }
+    private static class PipeWriteEnd { PipeBuffer pipe; PipeWriteEnd(PipeBuffer pipe) { this.pipe = pipe; } }
+
+    private void handlePipe() {
+        int pipefdPtr = registers[REG_A0];
+        if (pipefdPtr < 0 || pipefdPtr + 8 > memory.length) { registers[REG_A0] = -1; return; } // EFAULT
+
+        PipeBuffer pbuf = new PipeBuffer();
+        int readFd = nextFd++, writeFd = nextFd++;
+        fileDescriptors.put(new Integer(readFd), new PipeReadEnd(pbuf));
+        fileDescriptors.put(new Integer(writeFd), new PipeWriteEnd(pbuf));
+        writeIntLE(memory, pipefdPtr, readFd);
+        writeIntLE(memory, pipefdPtr + 4, writeFd);
+        registers[REG_A0] = 0;
+    }
+    // |
+    // | Additional syscalls
+    private String readGuestCString(int addr, int maxLen) {
+        if (addr < 0 || addr >= memory.length) return null;
+        StringBuffer sb = new StringBuffer();
+        for (int i = 0; i < maxLen && addr + i < memory.length; i++) {
+            if (memory[addr + i] == 0) break;
+            sb.append((char)(memory[addr + i] & 0xFF));
+        }
+        return sb.toString();
+    }
+    private boolean guestPathExists(String path) {
+        if (path == null || path.length() == 0) return false;
+        if (path.equals("/") || path.equals("/home/") || path.equals("/tmp/") || path.equals("/bin/") || path.equals("/etc/") || path.equals("/lib/") || path.equals("/boot/")) { return true; }
+        if (midlet.fs.containsKey(path) || midlet.fs.containsKey(path + "/")) { return true; }
+        if (midlet.isHomeDirectory(path)) { return true; }
+        if (path.startsWith("/mnt/")) {
+            try {
+                FileConnection conn = (FileConnection) Connector.open("file:///" + path.substring(5), Connector.READ);
+                boolean ok = conn.exists();
+                conn.close();
+                return ok;
+            } catch (Exception e) { return false; }
+        }
+        try {
+            InputStream is = midlet.getInputStream(path, scope);
+            if (is != null) { is.close(); return true; }
+        } catch (Exception e) { }
+        return false;
+    }
+    private void handleFaccessat() {
+        // faccessat(dirfd, path, mode, flags) / faccessat2
+        int dirfd = registers[REG_A0];
+        int pathAddr = registers[REG_A1];
+        int mode = registers[REG_A2];
+        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -14; return; }
+        String path = resolveAtPath(dirfd, readGuestCString(pathAddr, 256));
+        if (guestPathExists(midlet.joinpath(path, scope))) { registers[REG_A0] = 0; }
+        else { registers[REG_A0] = -2; } // ENOENT
+    }
+    private void handleAlarm() {
+        int seconds = registers[REG_A0];
+        int old = alarmLeft;
+        alarmLeft = seconds;
+        registers[REG_A0] = old;
+    }
+    private void handleSetsid() {
+        int p = 1;
+        try { p = Integer.parseInt(pid); } catch (NumberFormatException e) { }
+        registers[REG_A0] = p;
+    }
+    private void handleGetrusage() {
+        int usage = registers[REG_A1];
+        if (usage < 0 || usage + 144 > memory.length) { registers[REG_A0] = -1; return; } // EFAULT
+        for (int i = 0; i < 144; i++) { memory[usage + i] = 0; }
+        registers[REG_A0] = 0;
+    }
+    private void handleReadlinkat() {
+        // readlinkat(dirfd, path, buf, bufsiz)
+        int dirfd = registers[REG_A0];
+        int pathAddr = registers[REG_A1];
+        int buf = registers[REG_A2];
+        int bufsiz = registers[REG_A3];
+        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -14; return; }
+        String path = resolveAtPath(dirfd, readGuestCString(pathAddr, 256));
+        if (guestPathExists(midlet.joinpath(path, scope))) { registers[REG_A0] = -22; } // EINVAL: not a symlink
+        else { registers[REG_A0] = -2; } // ENOENT
+    }
+    private void handleClockGettime() {
+        int clk = registers[REG_A0];
+        int tp = registers[REG_A1];
+        long ms = System.currentTimeMillis();
+        int sec = (int)(ms / 1000L);
+        int nsec = (int)((ms % 1000L) * 1000000L);
+        if (tp >= 0 && tp + 8 <= memory.length) { writeIntLE(memory, tp, sec); writeIntLE(memory, tp + 4, nsec); registers[REG_A0] = 0; }
+        else { registers[REG_A0] = -14; }
+    }
+    private void handleGetrandom() {
+        int buf = registers[REG_A0], buflen = registers[REG_A1], flags = registers[REG_A2];
+        if (buf < 0 || buf + buflen > memory.length) { registers[REG_A0] = -14; return; }
+        java.util.Random r = new java.util.Random(System.currentTimeMillis());
+        for (int i = 0; i < buflen; i++) { memory[buf + i] = (byte) r.nextInt(256); }
+        registers[REG_A0] = buflen;
+    }
+    private void handleSethostname() {
+        int nameAddr = registers[REG_A0], len = registers[REG_A1];
+        if (nameAddr < 0 || nameAddr >= memory.length || len > 64) { registers[REG_A0] = -1; return; }
+        String name = readGuestCString(nameAddr, len);
+        if (name != null && name.length() > 0) {
+            hostName = name;
+            // Persist like a real system would: /etc/hostname is the source of truth.
+            try { midlet.write(midlet.joinpath("/etc/hostname", scope), name, id, scope); } catch (Exception e) { }
+        }
+        registers[REG_A0] = 0;
+    }
+    private void handleGethostname() {
+        int bufAddr = registers[REG_A0], len = registers[REG_A1];
+        if (len <= 0 || bufAddr < 0 || bufAddr >= memory.length) { registers[REG_A0] = -1; return; }
+        if (hostName == null) { hostName = readHostName(); }
+        writeString(memory, bufAddr, hostName, len);
+        registers[REG_A0] = 0;
+    }
+    // Same resolution as the Lua side: /etc/hostname when the user set one,
+    // otherwise the machine name the desktop shim publishes.
+    private String readHostName() { return midlet.hostName(scope); }
+    private void handleUnlinkat() {
+        // unlinkat(dirfd, path, flags) - flags&AT_REMOVEDIR => rmdir
+        int dirfd = registers[REG_A0];
+        int pathAddr = registers[REG_A1];
+        int flags = registers[REG_A2];
+        if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -14; return; }
+        String path = readGuestCString(pathAddr, 256);
+        String resolved = resolveAtPath(dirfd, path);
+        if ((flags & 0x200) != 0) { // AT_REMOVEDIR
+            // rmdir
+            registers[REG_A0] = 0;
+            // emulate rmdir on resolved path
+            String p = midlet.joinpath(resolved, scope);
+            if (p.startsWith("/mnt/")) {
+                try {
+                    FileConnection conn = (FileConnection) Connector.open("file:///" + p.substring(5), Connector.READ_WRITE);
+                    if (!conn.exists()) { conn.close(); registers[REG_A0] = -2; return; }
+                    if (!conn.isDirectory()) { conn.close(); registers[REG_A0] = -20; return; }
+                    Enumeration list = conn.list();
+                    if (list != null && list.hasMoreElements()) { conn.close(); registers[REG_A0] = -39; return; }
+                    conn.delete(); conn.close(); registers[REG_A0] = 0;
+                } catch (Exception e) { registers[REG_A0] = -1; }
+            } else { registers[REG_A0] = -38; }
+            return;
+        }
+        int result = midlet.deleteFile(resolved, id, scope);
+        switch (result) {
+            case 0:  registers[REG_A0] = 0; break;
+            case 2:  registers[REG_A0] = -22; break;
+            case 5:  registers[REG_A0] = -2; break;
+            case 13: registers[REG_A0] = -13; break;
+            case 127: registers[REG_A0] = -2; break;
+            default: registers[REG_A0] = -1; break;
+        }
+    }
+    private String resolveAtPath(int dirfd, String path) {
+        if (path == null) return "";
+        if (path.length() == 0) return path;
+        if (path.charAt(0) == '/') return path;
+        if (dirfd == -100) return path; // AT_FDCWD -> joinpath handles PWD
+        Integer fdKey = new Integer(dirfd);
+        Object obj = fileDescriptors.get(fdKey);
+        String base = null;
+        if (obj instanceof String) base = (String) obj;
+        else {
+            String pathKey = dirfd + ":path";
+            if (fileDescriptors.containsKey(pathKey)) base = (String) fileDescriptors.get(pathKey);
+        }
+        if (base != null) return base + (base.endsWith("/") ? "" : "/") + path;
+        return path;
     }
     // |
     private void handleRead() {
@@ -3021,7 +4097,7 @@ public class ELF implements CommandListener {
         Integer fdKey = new Integer(fd);
         
         if (fd == 0) {
-            // stdin - não implementado por enquanto
+            // stdin - not implemented for now
             registers[REG_A0] = 0;
         } else if (fileDescriptors.containsKey(fdKey)) {
             Object stream = fileDescriptors.get(fdKey);
@@ -3038,6 +4114,8 @@ public class ELF implements CommandListener {
                     }
                     registers[REG_A0] = bytesRead;
                 } catch (Exception e) { registers[REG_A0] = -1; }
+            } else if (stream instanceof PipeReadEnd) {
+                registers[REG_A0] = ((PipeReadEnd) stream).pipe.read(memory, buf, count);
             } else { registers[REG_A0] = -1; }
         } else { registers[REG_A0] = -1; }
     }
@@ -3048,7 +4126,7 @@ public class ELF implements CommandListener {
         Integer fdKey = new Integer(fd);
         
         if (fd == 1 || fd == 2) {
-            // stdout/stderr - escrever no OpenTTY
+            // stdout/stderr - write to OpenTTY
             StringBuffer sb = new StringBuffer();
             for (int i = 0; i < count && buf + i < memory.length; i++) { sb.append((char)(memory[buf + i] & 0xFF)); }
             
@@ -3070,6 +4148,9 @@ public class ELF implements CommandListener {
                 StringBuffer sb = (StringBuffer) stream;
                 for (int i = 0; i < count && buf + i < memory.length; i++) { sb.append((char)(memory[buf + i] & 0xFF)); }
                 registers[REG_A0] = count;
+            } else if (stream instanceof PipeWriteEnd) {
+                ((PipeWriteEnd) stream).pipe.write(memory, buf, count);
+                registers[REG_A0] = count;
             } else { registers[REG_A0] = -1; }
         } else { registers[REG_A0] = -1; }
     }
@@ -3079,7 +4160,7 @@ public class ELF implements CommandListener {
         
         if (pathAddr < 0 || pathAddr >= memory.length || statbufAddr < 0 || statbufAddr >= memory.length) { registers[REG_A0] = -1; return; }
         
-        // Ler caminho
+        // Read path
         StringBuffer pathBuf = new StringBuffer();
         int i = 0;
         while (pathAddr + i < memory.length && memory[pathAddr + i] != 0 && i < 256) {
@@ -3088,24 +4169,30 @@ public class ELF implements CommandListener {
         }
         String path = pathBuf.toString();
         
-        // Implementação simplificada de struct stat
-        // Preencher com valores básicos
-        for (i = 0; i < 108; i++) { // Tamanho aproximado de struct stat
+        // Simplified implementation of struct stat
+        // Fill with basic values
+        for (i = 0; i < 108; i++) { // Approximate size of struct stat
             if (statbufAddr + i < memory.length) {
                 memory[statbufAddr + i] = 0;
             }
         }
         
-        // st_mode
+        // RISC-V asm-generic struct stat (32-bit): st_mode at 8, st_size at 32.
         int st_mode = 0;
-        if (path.endsWith("/")) { st_mode |= S_IFDIR | S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH; } 
-        else { st_mode |= 0100644; } // Arquivo regular
+        boolean isDir = isElfDirectory(path);
+        if (isDir) { st_mode = S_IFDIR | S_IRWXU | S_IRWXG | S_IROTH | S_IXOTH; }
+        else { st_mode = 0100644; } // Regular file
 
-        writeIntLE(memory, statbufAddr + 16, st_mode);
+        writeIntLE(memory, statbufAddr + 0, 1);   // st_dev
+        writeIntLE(memory, statbufAddr + 4, 1);   // st_ino
+        writeIntLE(memory, statbufAddr + 8, st_mode);
+        writeIntLE(memory, statbufAddr + 12, 1);  // st_nlink
+        writeIntLE(memory, statbufAddr + 16, 0);  // st_uid
+        writeIntLE(memory, statbufAddr + 20, 0);  // st_gid
         
         // st_size
         int st_size = 0;
-        if (!path.endsWith("/")) {
+        if (!isDir) {
             try {
                 InputStream is = midlet.getInputStream(path, scope);
                 if (is != null) {
@@ -3117,9 +4204,31 @@ public class ELF implements CommandListener {
                 }
             } catch (Exception e) {}
         }
-        writeIntLE(memory, statbufAddr + 44, st_size);
+        writeIntLE(memory, statbufAddr + 32, st_size);               // st_size
+        writeIntLE(memory, statbufAddr + 36, 4096);                  // st_blksize
+        writeIntLE(memory, statbufAddr + 44, (st_size + 511) / 512); // st_blocks
         
         registers[REG_A0] = 0;
+    }
+    private boolean isElfDirectory(String path) {
+        if (path == null || path.length() == 0) { return false; }
+        String p = path;
+        while (p.length() > 1 && p.endsWith("/")) { p = p.substring(0, p.length() - 1); }
+
+        if (p.equals("/") || p.equals("/bin") || p.equals("/etc") || p.equals("/lib") || p.equals("/root") || p.equals("/boot") || p.equals("/dev") || p.equals("/proc") || p.equals("/tmp") || p.equals("/home") || p.equals("/mnt")) { return true; }
+        if (midlet.fs.containsKey(p + "/") || midlet.isHomeDirectory(p)) { return true; }
+        if (p.startsWith("/proc/")) { return midlet.sys.containsKey(p.substring(6)); }
+        if (p.startsWith("/mnt/")) {
+            // No try/finally here: the MIDP preverifier gives up on a `return`
+            // inside a try that has a finally block.
+            FileConnection fc = null;
+            boolean dir = false;
+            try { fc = (FileConnection) Connector.open("file:///" + p.substring(5), Connector.READ); dir = fc.isDirectory(); }
+            catch (Exception e) { dir = false; }
+            if (fc != null) { try { fc.close(); } catch (Exception e) { } }
+            return dir;
+        }
+        return false;
     }
     private void handleFstat() {
         int fd = registers[REG_A0];
@@ -3130,42 +4239,48 @@ public class ELF implements CommandListener {
             return;
         }
         
-        // Zerar buffer
+        // Zero the buffer
         for (int i = 0; i < 108; i++) { if (statbufAddr + i < memory.length) { memory[statbufAddr + i] = 0; } }
         
         Integer fdKey = new Integer(fd);
         
         if (fd == 0 || fd == 1 || fd == 2) {
-            // stdin/stdout/stderr - dispositivo de caractere
-            writeIntLE(memory, statbufAddr + 16, 020000); // st_mode: character device
+            // stdin/stdout/stderr - character device
+            writeIntLE(memory, statbufAddr + 8, 020000); // st_mode: character device
         } else if (socketDescriptors.containsKey(fdKey)) {
             Hashtable socketInfo = (Hashtable) socketDescriptors.get(fdKey);
             int type = ((Integer) socketInfo.get("type")).intValue();
-            writeIntLE(memory, statbufAddr + 16, type == SOCK_DGRAM ? S_IFIFO | 0600 : 0140000 | 0600);
+            writeIntLE(memory, statbufAddr + 8, type == SOCK_DGRAM ? S_IFIFO | 0600 : 0140000 | 0600);
         } else if (fileDescriptors.containsKey(fdKey)) {
             Object stream = fileDescriptors.get(fdKey);
             
             if (stream instanceof InputStream || stream instanceof OutputStream) {
-                // Arquivo regular
-                writeIntLE(memory, statbufAddr + 16, 0100644); // st_mode: regular file
+                // Regular file
+                writeIntLE(memory, statbufAddr + 8, 0100644); // st_mode: regular file
+                writeIntLE(memory, statbufAddr + 12, 1);      // st_nlink
                 
-                // Tentar obter tamanho
+                // Try to obtain the size
                 try {
                     if (stream instanceof InputStream) {
                         int available = ((InputStream) stream).available();
-                        writeIntLE(memory, statbufAddr + 44, available);
+                        writeIntLE(memory, statbufAddr + 32, available);
+                        writeIntLE(memory, statbufAddr + 36, 4096);
+                        writeIntLE(memory, statbufAddr + 44, (available + 511) / 512);
                     }
                 } catch (Exception e) {}
+            } else if (stream instanceof PipeReadEnd || stream instanceof PipeWriteEnd) {
+                // Pipe (FIFO) - fileDescriptors holds both ends of the same buffer
+                writeIntLE(memory, statbufAddr + 8, S_IFIFO | 0600);
             } else {
-                // Dispositivo desconhecido
-                writeIntLE(memory, statbufAddr + 16, 020000);
+                // Unknown device
+                writeIntLE(memory, statbufAddr + 8, 020000);
             }
         } else {
             registers[REG_A0] = -9; // EBADF
             return;
         }
         
-        registers[REG_A0] = 0; // Sucesso
+        registers[REG_A0] = 0; // Success
     }
     private void handleLseek() {
         int fd = registers[REG_A0], offset = registers[REG_A1], whence = registers[REG_A2];
@@ -3174,9 +4289,9 @@ public class ELF implements CommandListener {
         
         if (!fileDescriptors.containsKey(fdKey) && fd != 0 && fd != 1 && fd != 2) { registers[REG_A0] = -9; return; } // EBADF
         
-        // Implementação simplificada - sempre retorna sucesso mas não faz nada
-        // Em uma implementação real, precisaríamos controlar a posição do arquivo
-        registers[REG_A0] = 0; // Sucesso (sempre na posição 0)
+        // Simplified implementation - always returns success but does nothing
+        // In a real implementation, we would need to track the file position
+        registers[REG_A0] = 0; // Success (always at position 0)
     }
     private void handleFsync() {
         int fd = registers[REG_A0];
@@ -3319,7 +4434,7 @@ public class ELF implements CommandListener {
         
         try {
             if (type == SOCK_DGRAM) {
-                // Socket datagrama: enviar datagrama para o destino informado
+                // Datagram socket: send the datagram to the given destination
                 if (dest_addr == 0 || dest_addr + 16 > memory.length) { registers[REG_A0] = -14; return; }
                 String[] target = readSockAddr(dest_addr);
                 if (target == null) { registers[REG_A0] = -97; return; }
@@ -3331,7 +4446,7 @@ public class ELF implements CommandListener {
                 dc.send(dg);
                 registers[REG_A0] = dg.getLength();
             } else {
-                // Socket conectado (TCP): ignora o destino e envia direto
+                // Connected socket (TCP): ignores the destination and sends directly
                 OutputStream os = (OutputStream) socketInfo.get("outputStream");
                 if (os == null) { registers[REG_A0] = -ENOTSOCK; return; }
                 
@@ -3381,7 +4496,7 @@ public class ELF implements CommandListener {
                 
                 registers[REG_A0] = n;
             } else {
-                // Socket conectado (TCP): recebe no buffer e reporta o peer
+                // Connected socket (TCP): receives into the buffer and reports the peer
                 InputStream is = (InputStream) fileDescriptors.get(fdKey);
                 if (is == null) { registers[REG_A0] = -ENOTSOCK; return; }
                 
@@ -3514,7 +4629,7 @@ public class ELF implements CommandListener {
         int type = ((Integer) socketInfo.get("type")).intValue();
         
         try {
-            // Fechar placeholder criado pelo socket()
+            // Close placeholder created by socket()
             Object oldServer = socketInfo.get("server");
             if (oldServer != null) { try { ((StreamConnectionNotifier) oldServer).close(); } catch (Exception e) { } socketInfo.remove("server"); }
             Object oldDatagram = socketInfo.get("datagram");
@@ -3550,7 +4665,7 @@ public class ELF implements CommandListener {
         if (type != SOCK_STREAM) { registers[REG_A0] = -22; return; }
         
         try {
-            // "listen" sem bind: vincula porta efêmera (como no Linux)
+            // "listen" without bind: binds an ephemeral port (like on Linux)
             StreamConnectionNotifier server = (StreamConnectionNotifier) socketInfo.get("server");
             if (server == null) {
                 server = (StreamConnectionNotifier) Connector.open("socket://:0");
@@ -3610,10 +4725,10 @@ public class ELF implements CommandListener {
     }
     private void handleShutdown() { registers[REG_A0] = 0; }
     private void handleNanosleep() { registers[REG_A0] = 0; }
-    private void handleGetsockname() { registers[REG_A0] = -1; } // Não implementado
-    private void handleGetpeername() { registers[REG_A0] = -1; } // Não implementado
+    private void handleGetsockname() { registers[REG_A0] = -1; } // Not implemented
+    private void handleGetpeername() { registers[REG_A0] = -1; } // Not implemented
 
-    // Métodos auxiliares para estruturas sockaddr_in
+    // Helper methods for sockaddr_in structures
     private String[] readSockAddr(int ptr) {
         if (ptr == 0 || ptr + 16 > memory.length) { return null; }
         if (readShortLE(memory, ptr) != AF_INET) { return null; }
@@ -3661,7 +4776,7 @@ public class ELF implements CommandListener {
     }
 
     private void handleFutex() {
-        // Parametros 1-4 em a0-a3
+        // Parameters 1-4 in a0-a3
         int uaddr = registers[REG_A0];
         int op = registers[REG_A1];
         int val = registers[REG_A2];
@@ -3676,14 +4791,14 @@ public class ELF implements CommandListener {
                         " val=" + val + " timeout=" + timeout, stdout, id, scope);
         }
         
-        // Implementação simplificada
+        // Simplified implementation
         switch (op & 0x7F) { // Mask out flags
             case 0: // FUTEX_WAIT
                 int currentVal = readIntLE(memory, uaddr);
                 if (currentVal != val) {
                     registers[REG_A0] = -11; // EAGAIN
                 } else {
-                    // Adicionar à lista de espera
+                    // Add to the wait list
                     Vector waiters = (Vector) futexWaiters.get(new Integer(uaddr));
                     if (waiters == null) {
                         waiters = new Vector();
@@ -3755,12 +4870,12 @@ public class ELF implements CommandListener {
         
         switch (cmd) {
             case F_GETFL:
-                // Retornar flags do arquivo
-                registers[REG_A0] = 0; // Por padrão, sem flags especiais
+                // Return the file flags
+                registers[REG_A0] = 0; // By default, no special flags
                 break;
                 
             case F_SETFL:
-                // Configurar flags - ignorado por enquanto
+                // Set flags - ignored for now
                 registers[REG_A0] = 0;
                 break;
                 
@@ -3773,14 +4888,14 @@ public class ELF implements CommandListener {
         int fd = registers[REG_A0];
         int length = registers[REG_A1];
         
-        // Implementação simplificada
+        // Simplified implementation
         registers[REG_A0] = 0;
     }
     private void handleTruncate() {
         int path = registers[REG_A0];
         int length = registers[REG_A1];
         
-        // Implementação simplificada
+        // Simplified implementation
         registers[REG_A0] = 0;
     }
     
@@ -3793,7 +4908,7 @@ public class ELF implements CommandListener {
             return;
         }
         
-        // Valores padrão
+        // Default values
         long soft = 0x7FFFFFFFL;
         long hard = 0x7FFFFFFFL;
         
@@ -3821,7 +4936,7 @@ public class ELF implements CommandListener {
     private void checkPendingSignals() { }
 
     private void pushSignalFrame(int sig) {
-        // Salvar contexto atual na stack
+        // Save the current context on the stack
         int sp = registers[REG_SP];
         
         // Push registers
@@ -3834,13 +4949,13 @@ public class ELF implements CommandListener {
         sp -= 4;
         writeIntLE(memory, sp, sig);
         
-        // Push return address (PC atual)
+        // Push return address (current PC)
         sp -= 4;
         writeIntLE(memory, sp, pc);
         
         registers[REG_SP] = sp;
         
-        // Armazenar frame no stack de sinais
+        // Store the frame on the signal stack
         Hashtable frame = new Hashtable();
         frame.put("sp", new Integer(sp));
         frame.put("old_pc", new Integer(pc));
@@ -3851,7 +4966,7 @@ public class ELF implements CommandListener {
     private void handleSelect() { int nfds = registers[REG_A0], readfds = registers[REG_A1], writefds = registers[REG_A2], exceptfds = registers[REG_A3], timeoutPtr = getSyscallParam(4); registers[REG_A0] = 0; }
     private void handlePoll() { int fdsPtr = registers[REG_A0], nfds = registers[REG_A1], timeout = registers[REG_A2]; registers[REG_A0] = 0; }
 
-    // Métodos auxiliares para leitura/escrita little-endian
+    // Helper methods for little-endian read/write
     private int readIntLE(byte[] data, int offset) { if (offset + 3 >= data.length || offset < 0) { return 0; } return ((data[offset] & 0xFF) | ((data[offset + 1] & 0xFF) << 8) | ((data[offset + 2] & 0xFF) << 16) | ((data[offset + 3] & 0xFF) << 24)); } 
     private short readShortLE(byte[] data, int offset) { if (offset + 1 >= data.length || offset < 0) { return 0; } return (short)((data[offset] & 0xFF) | ((data[offset + 1] & 0xFF) << 8)); }
 
@@ -3889,12 +5004,12 @@ public class ELF implements CommandListener {
         return true;
     }
     private int getSyscallParam(int paramIndex) {
-        // Parâmetros 0-7 estão em a0-a7 (x10-x17)
+        // Parameters 0-7 are in a0-a7 (x10-x17)
         if (paramIndex < 8) {
             return registers[10 + paramIndex];
         }
         
-        // Parametros depois de a7 ficam na stack pela convencao RV32.
+        // Parameters after a7 go on the stack per the RV32 convention.
         int sp = registers[REG_SP];
         int offset = (paramIndex - 8) * 4;
         

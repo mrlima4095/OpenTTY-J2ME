@@ -10,11 +10,12 @@ ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
 cd "$ROOT"
 
 command -v java >/dev/null 2>&1 || { echo "run_j2me_build: no JDK on PATH" >&2; exit 2; }
-[ -f sdkcli.jar ] || { echo "run_j2me_build: sdkcli.jar missing" >&2; exit 2; }
+SDKCLI="$ROOT/res/archive/sdkcli/sdkcli.jar"
+[ -f "$SDKCLI" ] || { echo "run_j2me_build: $SDKCLI missing" >&2; exit 2; }
 
 rm -rf "$ROOT/build/compiled" "$ROOT/build/preverified"
 echo "== sdkcli build =="
-java -jar "$ROOT/sdkcli.jar" "$ROOT/" OpenTTY.jar OpenTTY.jad
+java -jar "$SDKCLI" "$ROOT/" OpenTTY.jar OpenTTY.jad
 
 fails=0
 

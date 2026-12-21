@@ -3,7 +3,7 @@
 modern javac on the desktop. Nothing in src/ itself is modified.
 
 The canonical sources are now Java 1.4-compatible (the JDK 8 CLDC build in
-build-jdk8.sh compiles them directly), so the old shadowing/autoboxing fixes
+build.sh compiles them directly), so the old shadowing/autoboxing fixes
 are no longer needed. This script only applies desktop-specific changes:
   1. add a single-type import for lcdui.List, which wins over the wildcard
      java.util.* / lcdui.* imports;

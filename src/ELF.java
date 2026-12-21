@@ -3554,7 +3554,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             
             
             writeIntLE(memory, dirp + offset, i + 1); // d_ino (inode number - simplified)
-            writeIntLE(memory, dirp + offset + 4, offset + reclen); // d_off (offset - simplified) 
+            writeIntLE(memory, dirp + offset + 4, offset + reclen); // d_off (offset - simplified)
             writeShortLE(memory, dirp + offset + 8, (short)reclen); // d_reclen
             
             // d_name
@@ -3755,8 +3755,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         
         try {
             int accmode = flags & (O_RDONLY | O_WRONLY | O_RDWR);
-            boolean forReading = accmode == O_RDONLY || accmode == O_RDWR, 
-                    forWriting = accmode == O_WRONLY || accmode == O_RDWR, 
+            boolean forReading = accmode == O_RDONLY || accmode == O_RDWR,
+                    forWriting = accmode == O_WRONLY || accmode == O_RDWR,
                     create = (flags & O_CREAT) != 0, append = (flags & O_APPEND) != 0, 
                     truncate = (flags & O_TRUNC) != 0, isDirectory = (flags & O_DIRECTORY) != 0;
 
@@ -3770,7 +3770,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                 // to a PWD without trailing slash) all resolve to the same dir.
                 String dir = fullPath;
                 while (dir.length() > 1 && dir.endsWith("/")) { dir = dir.substring(0, dir.length() - 1); }
-                
+
                 if (dir.equals("/") || dir.equals("/home") || dir.equals("/tmp") || dir.equals("/bin") || dir.equals("/etc") || dir.equals("/lib") || dir.equals("/boot") || dir.equals("/dev")) { isDir = true; }
                 else if (dir.equals("/proc") || dir.startsWith("/proc/")) { isDir = true; }
                 else if (dir.equals("/mnt")) { isDir = true; }
