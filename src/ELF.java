@@ -61,6 +61,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     private Vector uiEvents;
     private int nextUiHandle;
     private boolean uiWaiting, cleaned;
+    private static final int WNOHANG = 1;
 
     
     // ELF constants
@@ -257,6 +258,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     
     public String getPid() { return pid; }
     public void kill() { running = false; handleExit(); }
+    public void fail(int status) { running = false; registers[REG_A0] = status; cleanup(); }
     
     private String toHex(int value) { String hex = Integer.toHexString(value); while (hex.length() < 8) { hex = "0" + hex; } return "0x" + hex; }
     
@@ -1040,52 +1042,71 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                 else if (child.getELF().load(new ByteArrayInputStream(data))) { child.getELF().run(); }
                 else { child.exitStatus = 8; }
             } catch (Throwable e) { child.exitStatus = 1; }
-            if (midlet.sys.containsKey(childPid)) {
-                child.exited = true;
-                midlet.exited.put(childPid, child);
-                midlet.sys.remove(childPid);
-            }
+            if (midlet.sys.containsKey(childPid)) { noteProcessExited(childPid, child); }
         }}).start();
         if (pidOut != 0 && pidOut >= 0 && pidOut + 3 < memory.length) { try { writeIntLE(memory, pidOut, Integer.parseInt(childPid)); } catch (NumberFormatException e) { } }
         try { return Integer.parseInt(childPid); } catch (NumberFormatException e) { return -1; }
     }
     private void handleWait4() {
-        // wait4(pid, wstatus, options, rusage)
+        // wait4(pid, wstatus, options, rusage): block until a child is reaped
+        // instead of returning 0 while it is still running. Busybox/c4 wait
+        // loops used to spin forever on the UI thread (or in a background
+        // job, where the child never got a chance to finish).
         int pidArg = registers[REG_A0];
         int statusPtr = registers[REG_A1];
         int options = registers[REG_A2];
-        // rusage ignored
+        int spins = 0;
+        while (true) {
+            int reaped = reapWait4Child(pidArg, statusPtr);
+            if (reaped != 0) { registers[REG_A0] = reaped; return; }
+            if ((options & WNOHANG) != 0) { registers[REG_A0] = 0; return; }
+            if (!hasWait4Child(pidArg)) { registers[REG_A0] = -10; return; }
+            if ((spins++ & 0x3FF) == 0) { try { Thread.sleep(0); } catch (InterruptedException e) { } }
+            else { Thread.yield(); }
+            if (!midlet.sys.containsKey(pid)) { registers[REG_A0] = -10; return; }
+        }
+    }
+    private int reapWait4Child(int pidArg, int statusPtr) {
         if (pidArg <= 0) {
-            // wait for any child
             java.util.Enumeration keys = midlet.exited.keys();
             while (keys.hasMoreElements()) {
                 Object k = keys.nextElement();
                 Process child = (Process) midlet.exited.get(k);
                 if (child != null && pid.equals(child.parentPid)) {
                     int cpid = 0; try { cpid = Integer.parseInt(String.valueOf(k)); } catch (Exception e) { continue; }
-                    if (statusPtr != 0 && statusPtr + 3 < memory.length) { writeIntLE(memory, statusPtr, (child.exitStatus & 0xFF) << 8); }
+                    if (statusPtr != 0 && statusPtr >= 0 && statusPtr + 3 < memory.length) { writeIntLE(memory, statusPtr, (child.exitStatus & 0xFF) << 8); }
                     midlet.exited.remove(k);
-                    registers[REG_A0] = cpid;
-                    return;
+                    return cpid;
                 }
             }
-            // any running child?
-            java.util.Enumeration ks = midlet.sys.keys();
-            while (ks.hasMoreElements()) {
-                Object k = ks.nextElement();
-                Process p = (Process) midlet.sys.get(k);
-                if (p != null && pid.equals(p.parentPid)) { registers[REG_A0] = 0; return; } // WNOHANG-like/no block
-            }
-            registers[REG_A0] = -10; // ECHILD
-            return;
+            return 0;
         }
         String key = String.valueOf(pidArg);
         Process child = (Process) midlet.exited.get(key);
-        if (child == null) { registers[REG_A0] = midlet.sys.containsKey(key) ? 0 : -10; return; }
-        if (!pid.equals(child.parentPid)) { registers[REG_A0] = -10; return; }
-        if (statusPtr != 0 && statusPtr + 3 < memory.length) { writeIntLE(memory, statusPtr, (child.exitStatus & 0xFF) << 8); }
+        if (child == null) { return 0; }
+        if (!pid.equals(child.parentPid)) { return -10; }
+        if (statusPtr != 0 && statusPtr >= 0 && statusPtr + 3 < memory.length) { writeIntLE(memory, statusPtr, (child.exitStatus & 0xFF) << 8); }
         midlet.exited.remove(key);
-        registers[REG_A0] = pidArg;
+        return pidArg;
+    }
+    private boolean hasWait4Child(int pidArg) {
+        if (pidArg <= 0) {
+            java.util.Enumeration keys = midlet.sys.keys();
+            while (keys.hasMoreElements()) {
+                Process p = (Process) midlet.sys.get(keys.nextElement());
+                if (p != null && pid.equals(p.parentPid)) { return true; }
+            }
+            return false;
+        }
+        String key = String.valueOf(pidArg);
+        Process p = (Process) midlet.sys.get(key);
+        return p != null && pid.equals(p.parentPid);
+    }
+    private void noteProcessExited(String childPid, Process child) {
+        if (childPid == null || child == null) { return; }
+        child.exited = true;
+        midlet.exited.put(childPid, child);
+        if (midlet.sys.containsKey(childPid)) { midlet.sys.remove(childPid); }
     }
     private int procWaitpid(int childPid, int statusPtr) {
         String key = String.valueOf(childPid);
@@ -2095,9 +2116,12 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             int instructionCount = 0;
             while (running && pc < memory.length - 3 && midlet.sys.containsKey(pid)) {
                 if (instructionCount++ > 200000000) {
-                    if (midlet.debug) midlet.print("DEBUG: Stopping after 200000000 instructions", stdout, id, scope);
+                    midlet.print("ELF instruction limit reached", stdout, id, scope);
+                    registers[REG_A0] = 124;
+                    running = false;
                     break;
                 }
+                if ((instructionCount & 0xFFFF) == 0) { Thread.yield(); }
 
                 // Check pending signals
                 checkPendingSignals();
@@ -2944,12 +2968,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             new Thread(new Runnable() { public void run() {
                 try { childElf.runFromFork(); }
                 catch (Throwable e) { childElf.running = false; }
-                if (midlet.sys.containsKey(childPid)) {
-                    childElf.proc.exited = true;
-                    childElf.proc.exitStatus = childElf.registers[REG_A0];
-                    midlet.exited.put(childPid, childElf.proc);
-                    midlet.sys.remove(childPid);
-                }
+                if (midlet.sys.containsKey(childPid)) { noteProcessExited(childPid, childElf.proc); }
             } }, "ELF-fork-" + childPid).start();
             registers[REG_A0] = Integer.parseInt(childPid);
         } catch (Throwable e) {
@@ -3206,8 +3225,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         uiObjects.clear(); uiHandles.clear(); uiEvents.removeAllElements(); uiWaiting = false;
         if (proc != null) { proc.screen = null; }
         memoryMappings.removeAllElements();
-        if (proc != null) { proc.exitStatus = registers[REG_A0]; proc.exited = true; midlet.exited.put(pid, proc); }
-        if (midlet.sys.containsKey(pid)) { midlet.sys.remove(pid); }
+        if (proc != null) { proc.exitStatus = registers[REG_A0]; noteProcessExited(pid, proc); }
+        else if (midlet.sys.containsKey(pid)) { midlet.sys.remove(pid); }
         if (hadScreen) {
             Displayable target = null;
             for (Enumeration e = midlet.sys.keys(); e.hasMoreElements();) {
