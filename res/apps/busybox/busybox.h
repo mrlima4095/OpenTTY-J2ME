@@ -42,17 +42,17 @@ void free(void *ptr);
 void exit(int status);
 
 /* ---- syscalls crus (bb_sys.s, li a7,#N; ecall) ----------------------- */
-int bb_getdents(int fd, void *dirp, int count);   /* 217 linux_dirent simplificado */
-int bb_stat(const char *path, void *st);          /* 106 struct stat (mode@16,size@44) */
-int bb_fstat(int fd, void *st);                   /* 108 */
-int bb_unlink(const char *path);                  /* 10 */
-int bb_mkdir(const char *path, int mode);         /* 39 */
-int bb_rmdir(const char *path);                   /* 40 */
-int bb_getuid(void);                              /* 199 */
-int bb_geteuid(void);                             /* 201 */
-int bb_time(void);                                /* 13 (seconds, UTC) */
-int bb_uname(void *buf);                          /* 122 (6x65 bytes) */
-int bb_getcwd(char *buf, int size);               /* 183 */
+int bb_getdents(int fd, void *dirp, int count);   /* SYS_getdents64 (61), linux_dirent64 simplificado */
+int bb_stat(const char *path, void *st);          /* SYS_newfstatat (79), struct stat (mode@16,size@44) */
+int bb_fstat(int fd, void *st);                   /* SYS_fstat (80) */
+int bb_unlink(const char *path);                  /* SYS_unlinkat (35) */
+int bb_mkdir(const char *path, int mode);         /* SYS_mkdirat (34) */
+int bb_rmdir(const char *path);                   /* SYS_unlinkat+AT_REMOVEDIR (35) */
+int bb_getuid(void);                              /* SYS_getuid (174) */
+int bb_geteuid(void);                             /* SYS_geteuid (175) */
+int bb_time(void);                                /* SYS_clock_gettime (113), seconds UTC */
+int bb_uname(void *buf);                          /* SYS_uname (160), 6x65 bytes */
+int bb_getcwd(char *buf, int size);               /* SYS_getcwd (17) */
 
 /* ---- helpers compartilhados (busybox.c) ------------------------------ */
 int bb_out(const char *s);                        /* write(1, s, strlen) */
