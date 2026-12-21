@@ -15,7 +15,7 @@
 -- `/etc/rocks`, mirroring how `pkg` refreshes `/etc/sources`.
 
 local version = "1.0.0"
-local api = os.getenv("VERSION") or getAppProperty("MIDlet-Version") or "1.19"
+local api = os.getenv("VERSION") or getAppProperty("MIDlet-Version") or "1.19.1"
 local server = os.getenv("REPO") or "http://opentty.fun"
 
 local CATALOG = "/etc/rocks"
