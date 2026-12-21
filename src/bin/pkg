@@ -26,9 +26,6 @@ if arg[1] == "install" then
         local function note(message)
             print(message)
             if report then report(message) end
-            -- Hand the interpreter to the UI thread so Stop/Close and repaints
-            -- are handled between steps (no-op when nothing else is waiting).
-            java.yield(15)
         end
 
         local pkg = mirror[pkg_name]
@@ -84,155 +81,15 @@ if arg[1] == "install" then
     end
 
     if arg[2] == nil then
-        local previous = graphics.getCurrent()
+        print(":: usage: pkg install <package> [package...]")
+        os.exit(2)
+    end
 
-        local function leave()
-            if previous then graphics.display(previous) end
-            os.exit(0)
-        end
-
-        local names = {}
-        for name in pairs(mirror) do names[#names + 1] = name end
-        table.sort(names)
-
-        local chooser = graphics.new("list", "Install packages", "multiple")
-        local install = graphics.new("command", { label = "Install", type = "ok", priority = 1 })
-        local back = graphics.new("command", { label = "Back", type = "back", priority = 2 })
-
-        -- Only the package name goes in the list: what the user selects is
-        -- already the key in the mirror, so Install can use it directly (no
-        -- label -> name table and no description parsing).
-        for _, name in ipairs(names) do
-            graphics.append(chooser, name)
-        end
-
-        graphics.addCommand(chooser, install)
-        graphics.addCommand(chooser, back)
-        graphics.handler(chooser, {
-            [install] = function(...)
-                -- OpenTTY stores varargs in a table, so {...} is not an array.
-                -- The selected labels are the package names themselves.
-                local packages = {}
-                local count = select('#', ...)
-                for i = 1, count do
-                    local rest = select(i, ...)
-                    local name = rest[1]
-                    if name and name ~= "" then packages[#packages + 1] = name end
-                end
-
-                if #packages == 0 then
-                    print(":: no packages selected")
-                    graphics.display(graphics.new("alert", "pkg", "Select at least one package.", { timeout = 2500, type = "warning" }))
-                    return
-                end
-
-                -- LCDUI progress screen. The device only repaints reliably with
-                -- plain Forms, so the install runs in a java.run worker that
-                -- updates a Gauge and a monospaced StringItem. java.yield()
-                -- lets the UI thread handle Stop/Close between steps without
-                -- two threads entering the Lua interpreter at once.
-                local state = {
-                    index = 0, total = #packages,
-                    installed = 0, failed = 0,
-                    running = true, stop = false, close = false,
-                    lines = {}
-                }
-
-                local form = graphics.new("screen", "Install packages")
-                local gauge = graphics.new("gauge", { label = "", interactive = false, maxValue = #packages, value = 0 })
-                local log = graphics.new("buffer", { label = "", value = "", style = "monospace" })
-                local switchCmd = graphics.new("command", { label = "Switch to...", type = "screen", priority = 2 })
-                local stopCmd = graphics.new("command", { label = "Stop", type = "stop", priority = 3 })
-                local closeCmd = graphics.new("command", { label = "Close", type = "back", priority = 1 })
-
-                graphics.append(form, gauge)
-                graphics.append(form, log)
-                graphics.addCommand(form, closeCmd)
-                graphics.addCommand(form, switchCmd)
-                graphics.addCommand(form, stopCmd)
-
-                local function refresh_log()
-                    -- Only the last lines stay visible: devices choke on a Form
-                    -- item that grows without bound. The full log is in the
-                    -- terminal (print).
-                    pcall(graphics.SetText, log, table.concat(state.lines, "\n"))
-                end
-
-                local function note(message)
-                    state.lines[#state.lines + 1] = message
-                    if #state.lines > 10 then table.remove(state.lines, 1) end
-                    print(message)
-                    refresh_log()
-                end
-
-                graphics.handler(form, {
-                    [switchCmd] = graphics.taskmngr,
-                    [stopCmd] = function()
-                        if state.running then
-                            state.stop = true
-                            note(":: stopping after the current operation...")
-                        else
-                            note(":: nothing is running")
-                        end
-                    end,
-                    [closeCmd] = function()
-                        if state.running then
-                            state.stop = true
-                            state.close = true
-                            note(":: stopping and closing...")
-                        else
-                            leave()
-                        end
-                    end
-                })
-
-                os.setproc("name", "pkg")
-                os.setproc("screen", form)
-                graphics.display(form)
-                note("Packages: " .. table.concat(packages, ", "))
-
-                java.run(function()
-                    for i, name in ipairs(packages) do
-                        if state.stop then break end
-
-                        pcall(graphics.SetTitle, form, "Installing " .. i .. "/" .. state.total)
-                        note("[" .. i .. "/" .. state.total .. "] " .. name)
-                        pcall(graphics.SetGauge, gauge, i - 1)
-                        java.yield(20)
-
-                        local ok, result = pcall(install_package, name, note)
-                        if ok and result then state.installed = state.installed + 1
-                        else
-                            state.failed = state.failed + 1
-                            if not ok then note(":: error: " .. tostring(result)) end
-                        end
-
-                        state.index = i
-                        pcall(graphics.SetGauge, gauge, i)
-                        java.yield(20)
-                    end
-
-                    state.running = false
-                    pcall(graphics.SetTitle, form, "Install packages - finished")
-                    if state.stop then note(":: operation stopped") end
-                    note(":: " .. state.installed .. " installed, " .. state.failed .. " failed")
-                    java.yield(20)
-
-                    if state.close then leave() end
-                end, "pkg-install")
-            end,
-            [back] = function()
-                leave()
-            end
-        })
-
-        os.setproc("name", "pkg")
-        os.setproc("screen", chooser)
-        graphics.display(chooser)
-    else
-        for i = 2, #arg do
-            install_package(arg[i], nil)
-        end
+    -- Download and install one package at a time, on this same interpreter.
+    -- No background threads or LCDUI lists: multi-threaded installs used to
+    -- freeze the device.
+    for i = 2, #arg do
+        install_package(arg[i], nil)
     end
 elseif arg[1] == "remove" then
     if os.getuid() ~= 0 then
@@ -331,7 +188,7 @@ elseif arg[1] == "version" then
 else
     print(":: usage: pkg <command> [args]")
     print(":: commands:")
-    print("   install [packages...] - install packages (no packages opens a multi-select list)")
+    print("   install <package> [package...] - install packages one at a time")
     print("   remove <package> - remove a package")
     print("   update - update the package database")
     print("   switch <version> - switch to a different package database version")
