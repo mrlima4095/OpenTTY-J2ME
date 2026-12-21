@@ -207,7 +207,6 @@ void *calloc(size_t count, size_t size);
 void *realloc(void *ptr, size_t size);
 void free(void *ptr);
 int getpid(void);
-int getuid(void);
 void exit(int status);
 void _exit(int status);
 void abort(void);
@@ -281,8 +280,6 @@ int opentty_waitpid(int pid, int *status_out);
 int opentty_shell(const char *command);
 int opentty_getenv(const char *key, char *buffer, size_t size);
 int opentty_expand_env(const char *text, char *buffer, size_t size);
-int opentty_copy(const char *src, const char *dest);
-int opentty_getprop(const char *key, char *buffer, int size);
 ```
 
 `opentty_spawn` starts a Lua or ELF program asynchronously. On success it
@@ -301,22 +298,6 @@ if (opentty_spawn("/bin/other-app", &child) > 0) {
 `opentty_shell("ls /bin")` delegates to the configured OpenTTY shell.
 `opentty_getenv` reads values such as `USER`, `PWD`, and `ROOT` into a caller
 buffer; `opentty_expand_env` expands `$NAME` references into another buffer.
-`getuid()` returns the process user id used by VFS permission checks.
-
-`opentty_copy(src, dest)` copies a VFS path to another VFS path, like the
-path-to-path form of Lua's `io.copy`. It returns `0` on success, `127` when the
-source does not exist, and a negative value on error.
-
-`opentty_getprop` reads a property into a caller buffer and returns its length,
-or `-1` when unset. Keys without a leading `/` read MIDlet/JAD properties, while
-a key such as `/microedition.platform` reads the corresponding Java system
-property.
-
-```c
-char value[64];
-int len = opentty_getprop("MIDlet-Version", value, sizeof(value));
-printf("version=%d:%s\n", len, len < 0 ? "" : value);
-```
 
 ## LCDUI applications
 

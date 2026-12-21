@@ -16,8 +16,6 @@ typedef unsigned char uint8_t;
 #define O_APPEND    1024
 #define O_DIRECTORY 0x10000
 
-/* Process user id, used by the VFS permission checks. */
-int getuid(void);
 int strlen(const char *s);
 char *strcpy(char *dst, const char *src);
 char *strncpy(char *dst, const char *src, size_t n);
@@ -172,14 +170,5 @@ int opentty_waitpid(int pid, int *status_out);
 int opentty_shell(const char *command);
 int opentty_getenv(const char *key, char *buffer, size_t size);
 int opentty_expand_env(const char *text, char *buffer, size_t size);
-
-/* Copy source path to destination path, like Lua `io.copy` for file paths.
- * Returns 0 on success, 127 when the source is missing, negative on error. */
-int opentty_copy(const char *src, const char *dest);
-
-/* Property lookup. A key starting with '/' reads System.getProperty(key + 1);
- * otherwise it reads the MIDlet/JAD property via getAppProperty(key). Returns
- * the value length, or -1 when unset. */
-int opentty_getprop(const char *key, char *buffer, int size);
 
 #endif
