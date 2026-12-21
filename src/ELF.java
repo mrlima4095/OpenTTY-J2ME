@@ -61,7 +61,6 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     private Vector uiEvents;
     private int nextUiHandle;
     private boolean uiWaiting, cleaned;
-    private static final int WNOHANG = 1;
 
     
     // ELF constants
@@ -1048,23 +1047,14 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         try { return Integer.parseInt(childPid); } catch (NumberFormatException e) { return -1; }
     }
     private void handleWait4() {
-        // wait4(pid, wstatus, options, rusage): block until a child is reaped
-        // instead of returning 0 while it is still running. Busybox/c4 wait
-        // loops used to spin forever on the UI thread (or in a background
-        // job, where the child never got a chance to finish).
+        // wait4(pid, wstatus, options, rusage): foreground ELFs run on the
+        // MIDP event thread, so blocking here would freeze the UI. Reap a
+        // child that has already exited; otherwise report ECHILD at once so
+        // waitpid loops exit instead of spinning forever.
         int pidArg = registers[REG_A0];
         int statusPtr = registers[REG_A1];
-        int options = registers[REG_A2];
-        int spins = 0;
-        while (true) {
-            int reaped = reapWait4Child(pidArg, statusPtr);
-            if (reaped != 0) { registers[REG_A0] = reaped; return; }
-            if ((options & WNOHANG) != 0) { registers[REG_A0] = 0; return; }
-            if (!hasWait4Child(pidArg)) { registers[REG_A0] = -10; return; }
-            if ((spins++ & 0x3FF) == 0) { try { Thread.sleep(0); } catch (InterruptedException e) { } }
-            else { Thread.yield(); }
-            if (!midlet.sys.containsKey(pid)) { registers[REG_A0] = -10; return; }
-        }
+        int reaped = reapWait4Child(pidArg, statusPtr);
+        registers[REG_A0] = reaped != 0 ? reaped : -10;
     }
     private int reapWait4Child(int pidArg, int statusPtr) {
         if (pidArg <= 0) {
@@ -1088,19 +1078,6 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         if (statusPtr != 0 && statusPtr >= 0 && statusPtr + 3 < memory.length) { writeIntLE(memory, statusPtr, (child.exitStatus & 0xFF) << 8); }
         midlet.exited.remove(key);
         return pidArg;
-    }
-    private boolean hasWait4Child(int pidArg) {
-        if (pidArg <= 0) {
-            java.util.Enumeration keys = midlet.sys.keys();
-            while (keys.hasMoreElements()) {
-                Process p = (Process) midlet.sys.get(keys.nextElement());
-                if (p != null && pid.equals(p.parentPid)) { return true; }
-            }
-            return false;
-        }
-        String key = String.valueOf(pidArg);
-        Process p = (Process) midlet.sys.get(key);
-        return p != null && pid.equals(p.parentPid);
     }
     private void noteProcessExited(String childPid, Process child) {
         if (childPid == null || child == null) { return; }
