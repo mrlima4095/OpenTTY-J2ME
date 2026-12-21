@@ -18,8 +18,13 @@ MIDP-2.0). The real build is performed **on-device** with a J2ME toolchain.
 
 - A J2ME-compatible device (MIDP-2.0, CLDC-1.0)
 - The **J2ME SDK Mobile** — [download `SDK.jar`](http://opentty.fun/dl/SDK.jar)
+  (this is the on-device compiler; its app name is "J2ME SDK Mobile" — it is
+  **not** the OpenTTY terminal app)
 - The **OpenTTY source** (the complete repository)
 - A basic file manager to navigate the device directories
+
+> To use the terminal directly, install `OpenTTY.jar` / `OpenTTY.jad` from
+> `/dist/` or `/dist/debug/`. Installing `SDK.jar` opens the SDK, not OpenTTY.
 
 ### Step 1 — Download the SDK
 

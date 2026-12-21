@@ -6,9 +6,10 @@
 #   ./build.sh --lite     build without the RISC-V ELF emulator
 #   ./build.sh --local    accept --local for compatibility (no git pull here)
 #
-# Produces dist/OpenTTY.jar + dist/OpenTTY.jad (CLDC 1.1 / MIDP 2.0) and
-# deploys them to /var/www/opentty/dist/debug (DEPLOY_DIR). Full builds are
-# also deployed to /var/www/opentty/dist (RELEASE_DIR; set it to "" to skip).
+# Produces OpenTTY.jar + OpenTTY.jad (CLDC 1.1 / MIDP 2.0). Full builds go to
+# dist/ and are deployed to both /var/www/opentty/dist/debug (DEPLOY_DIR) and
+# /var/www/opentty/dist (RELEASE_DIR; set it to "" to skip). Lite builds are
+# named OpenTTY-lite.jar/.jad and go only to DEPLOY_DIR.
 #
 # Why JDK 8: javac -source/-target 1.4 keeps string concat on StringBuffer
 # (CLDC has no StringBuilder) and ProGuard -microedition adds preverification.
@@ -42,9 +43,16 @@ for arg in "$@"; do
   esac
 done
 
-# Keep the lite jar out of dist/ so the full release artifacts stay intact.
+# Keep the lite jar out of dist/ and under its own name so it can never be
+# mistaken for the full OpenTTY app.
 DIST_DIR="dist"
-if [ "$LITE" -eq 1 ]; then DIST_DIR="$BUILD_DIR/lite-dist"; fi
+MIDLET_NAME="OpenTTY"
+JAR_BASENAME="OpenTTY"
+if [ "$LITE" -eq 1 ]; then
+  DIST_DIR="$BUILD_DIR/lite-dist"
+  MIDLET_NAME="OpenTTY Lite"
+  JAR_BASENAME="OpenTTY-lite"
+fi
 
 # Reuse MIDPlay's J2ME bootclasspath/proguard when available (same host).
 MIDPLAY_LIB="${MIDPLAY_LIB:-/home/fetuber/MIDPlay/lib}"
@@ -119,8 +127,8 @@ fi
 manifest_body() {
   cat <<EOF
 Manifest-Version: 1.0
-MIDlet-1: OpenTTY,/icon.png,OpenTTY
-MIDlet-Name: OpenTTY
+MIDlet-1: $MIDLET_NAME,/icon.png,OpenTTY
+MIDlet-Name: $MIDLET_NAME
 MIDlet-Vendor: Mr Lima
 MIDlet-Version: $VERSION
 MicroEdition-Configuration: CLDC-1.0
@@ -156,10 +164,10 @@ for d in bin boot etc lib; do
 done
 if [ -f src/icon.png ]; then "$JAR_TOOL" uf "$DIST_DIR/OpenTTY_midlet.jar" -C src icon.png; fi
 
-echo "• ProGuard (shrink + obfuscate + -microedition preverify) → $DIST_DIR/OpenTTY.jar"
+echo "• ProGuard (shrink + obfuscate + -microedition preverify) → $DIST_DIR/$JAR_BASENAME.jar"
 cat > "$BUILD_DIR/proguard.pro" <<PRO
 -injars      $ROOT/$DIST_DIR/OpenTTY_midlet.jar
--outjars     $ROOT/$DIST_DIR/OpenTTY.jar
+-outjars     $ROOT/$DIST_DIR/$JAR_BASENAME.jar
 -libraryjars $BOOTCP
 -microedition
 -overloadaggressively
@@ -173,8 +181,8 @@ cat > "$BUILD_DIR/proguard.pro" <<PRO
 PRO
 "$RUN_JAVA" -cp "$PROGUARD_JAR" proguard.ProGuard @"$BUILD_DIR/proguard.pro"
 
-if [ ! -f "$DIST_DIR/OpenTTY.jar" ]; then
-  echo "✗ ProGuard did not produce $DIST_DIR/OpenTTY.jar" >&2
+if [ ! -f "$DIST_DIR/$JAR_BASENAME.jar" ]; then
+  echo "✗ ProGuard did not produce $DIST_DIR/$JAR_BASENAME.jar" >&2
   exit 1
 fi
 
@@ -183,30 +191,30 @@ fi
 if [ "$LITE" -eq 1 ]; then
   # Do not use grep -q here: with pipefail, grep's early exit would send
   # SIGPIPE to unzip and make the pipeline fail even when the string exists.
-  if ! unzip -p "$DIST_DIR/OpenTTY.jar" | grep -a "ELF not supported (lite build)" >/dev/null; then
+  if ! unzip -p "$DIST_DIR/$JAR_BASENAME.jar" | grep -a "ELF not supported (lite build)" >/dev/null; then
     echo "✗ Lite build sanity check failed: stub message missing from jar" >&2
     exit 2
   fi
 fi
 
-echo "• Write $DIST_DIR/OpenTTY.jad"
-JAR_SIZE="$(wc -c < "$DIST_DIR/OpenTTY.jar" | tr -d ' ')"
+echo "• Write $DIST_DIR/$JAR_BASENAME.jad"
+JAR_SIZE="$(wc -c < "$DIST_DIR/$JAR_BASENAME.jar" | tr -d ' ')"
 {
   manifest_body | grep -v '^Manifest-Version:'
-  echo "MIDlet-Jar-URL: OpenTTY.jar"
+  echo "MIDlet-Jar-URL: $JAR_BASENAME.jar"
   echo "MIDlet-Jar-Size: $JAR_SIZE"
-} > "$DIST_DIR/OpenTTY.jad"
+} > "$DIST_DIR/$JAR_BASENAME.jad"
 
 mkdir -p "$DEPLOY_DIR"
 echo "• Deploy → $DEPLOY_DIR"
-cp "$DIST_DIR/OpenTTY.jar" "$DIST_DIR/OpenTTY.jad" "$DEPLOY_DIR/"
+cp "$DIST_DIR/$JAR_BASENAME.jar" "$DIST_DIR/$JAR_BASENAME.jad" "$DEPLOY_DIR/"
 if [ "$LITE" -eq 0 ] && [ -n "$RELEASE_DIR" ]; then
   mkdir -p "$RELEASE_DIR"
   echo "• Deploy → $RELEASE_DIR (full build)"
-  cp "$DIST_DIR/OpenTTY.jar" "$DIST_DIR/OpenTTY.jad" "$RELEASE_DIR/"
+  cp "$DIST_DIR/$JAR_BASENAME.jar" "$DIST_DIR/$JAR_BASENAME.jad" "$RELEASE_DIR/"
 fi
 
 echo
 echo "✓ Done."
-echo "    $DIST_DIR/OpenTTY.jar  ($(du -h "$DIST_DIR/OpenTTY.jar" | cut -f1), $JAR_SIZE bytes)"
-echo "    $DIST_DIR/OpenTTY.jad"
+echo "    $DIST_DIR/$JAR_BASENAME.jar  ($(du -h "$DIST_DIR/$JAR_BASENAME.jar" | cut -f1), $JAR_SIZE bytes)"
+echo "    $DIST_DIR/$JAR_BASENAME.jad"
