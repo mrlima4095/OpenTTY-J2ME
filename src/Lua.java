@@ -4765,7 +4765,12 @@ public class Lua {
             else if (pwd.equals("/home/")) { 
                 String[] files = RecordStore.listRecordStores(); 
                 if (files != null) { 
-                    for (int i = 0; i < files.length; i++) { if (files[i].startsWith("OpenRMS")) { continue; } list.put(new Double(index), files[i]); index++; }
+                    for (int i = 0; i < files.length; i++) {
+                        if (files[i].startsWith("OpenRMS")) { continue; }
+                        String name = files[i];
+                        if (midlet.homeStoreIsDirectory(name)) { name = name + "/"; }
+                        list.put(new Double(index), name); index++;
+                    }
                 } 
             }
             
@@ -4777,6 +4782,29 @@ public class Lua {
                     boolean seen = false;
                     for (Enumeration values = list.elements(); values.hasMoreElements();) { if (entry.equals(values.nextElement())) { seen = true; break; } }
                     if (!seen) { list.put(new Double(index), entry); index++; }
+                }
+            }
+            // /home/<dir>/ subdirs are mounted in fs as "name/"; make sure they
+            // also appear when listing /home even if recordstore listing missed
+            // the marker or a stale plain name slipped in.
+            if (pwd.equals("/home/")) {
+                Vector struct = (Vector) midlet.fs.get("/home/");
+                if (struct != null) {
+                    for (int i = 0; i < struct.size(); i++) {
+                        String entry = (String) struct.elementAt(i);
+                        boolean seen = false;
+                        String plain = entry.endsWith("/") ? entry.substring(0, entry.length() - 1) : entry;
+                        for (Enumeration keys = list.keys(); keys.hasMoreElements();) {
+                            Object k = keys.nextElement();
+                            String v = (String) list.get(k);
+                            if (entry.equals(v) || plain.equals(v)) {
+                                // normalize plain name to "name/" when it's a mounted dir
+                                if (entry.endsWith("/") && plain.equals(v)) { list.put(k, entry); }
+                                seen = true; break;
+                            }
+                        }
+                        if (!seen) { list.put(new Double(index), entry); index++; }
+                    }
                 }
             }
             

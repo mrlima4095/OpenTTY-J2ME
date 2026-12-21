@@ -783,9 +783,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         Vector struct = (Vector) fs.get(parent);
         if (struct != null) {
             String entry = dir.substring(dir.lastIndexOf('/', dir.length() - 2) + 1);
-            // /home children are listed by their record store name; adding the
-            // "name/" form here would print every folder twice in `ls /home`.
-            if (!parent.equals("/home/") && !struct.contains(entry)) { struct.addElement(entry); }
+            if (!struct.contains(entry)) { struct.addElement(entry); }
         }
     }
     public int removeVirtualDir(String dir) {
