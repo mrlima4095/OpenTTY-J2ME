@@ -4659,7 +4659,7 @@ public class Lua {
                 else if (mainCommand.equals("pwd")) { midlet.print((String) father.get("PWD"), output, id, father); }
                 else if (mainCommand.equals("cd")) {
                     Vector payload = new Vector();
-                    payload.addElement(args.length == 0 ? "/home/" : args[0]);
+                    payload.addElement(args.length == 0 ? (id == 0 ? "/root/" : "/home/") : args[0]);
                     status = ((Double) chdir(payload)).intValue();
 
                     if (status == 127) { midlet.print("cd: " + args[0] + ": not found", output, id, father); }
