@@ -280,7 +280,7 @@ local populate
 
 local function goUp()
     local up = parentOf(cwd)
-    if up ~= nil then populate(up) end
+    if up ~= nil then populate(up) else os.exit(0) end
 end
 
 local function refresh()
