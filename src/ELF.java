@@ -61,6 +61,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     private Vector uiEvents;
     private int nextUiHandle;
     private boolean uiWaiting, cleaned;
+    private static final long ELF_UI_TIME_LIMIT_MS = 5000, ELF_BG_TIME_LIMIT_MS = 30000;
 
     
     // ELF constants
@@ -1047,14 +1048,25 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         try { return Integer.parseInt(childPid); } catch (NumberFormatException e) { return -1; }
     }
     private void handleWait4() {
-        // wait4(pid, wstatus, options, rusage): foreground ELFs run on the
-        // MIDP event thread, so blocking here would freeze the UI. Reap a
-        // child that has already exited; otherwise report ECHILD at once so
-        // waitpid loops exit instead of spinning forever.
+        // wait4(pid, wstatus, options, rusage). Foreground ELFs run on the
+        // MIDP event thread, where waiting would freeze the screen, so they
+        // fail fast. Background jobs run on their own thread and can wait.
         int pidArg = registers[REG_A0];
         int statusPtr = registers[REG_A1];
+        int options = registers[REG_A2];
         int reaped = reapWait4Child(pidArg, statusPtr);
-        registers[REG_A0] = reaped != 0 ? reaped : -10;
+        if (reaped != 0) { registers[REG_A0] = reaped; return; }
+        if (Thread.currentThread() == midlet.uiThread) { registers[REG_A0] = -10; return; }
+        if ((options & 1) != 0) { registers[REG_A0] = 0; return; }
+        long deadline = System.currentTimeMillis() + 30000;
+        while (true) {
+            reaped = reapWait4Child(pidArg, statusPtr);
+            if (reaped != 0) { registers[REG_A0] = reaped; return; }
+            if (!hasWait4Child(pidArg)) { registers[REG_A0] = -10; return; }
+            if (System.currentTimeMillis() > deadline) { registers[REG_A0] = -10; return; }
+            try { Thread.sleep(1); } catch (InterruptedException e) { }
+            if (!midlet.sys.containsKey(pid)) { registers[REG_A0] = -10; return; }
+        }
     }
     private int reapWait4Child(int pidArg, int statusPtr) {
         if (pidArg <= 0) {
@@ -1078,6 +1090,19 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         if (statusPtr != 0 && statusPtr >= 0 && statusPtr + 3 < memory.length) { writeIntLE(memory, statusPtr, (child.exitStatus & 0xFF) << 8); }
         midlet.exited.remove(key);
         return pidArg;
+    }
+    private boolean hasWait4Child(int pidArg) {
+        if (pidArg <= 0) {
+            java.util.Enumeration keys = midlet.sys.keys();
+            while (keys.hasMoreElements()) {
+                Process p = (Process) midlet.sys.get(keys.nextElement());
+                if (p != null && pid.equals(p.parentPid)) { return true; }
+            }
+            return false;
+        }
+        String key = String.valueOf(pidArg);
+        Process p = (Process) midlet.sys.get(key);
+        return p != null && pid.equals(p.parentPid);
     }
     private void noteProcessExited(String childPid, Process child) {
         if (childPid == null || child == null) { return; }
@@ -2091,6 +2116,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             }
             
             int instructionCount = 0;
+            long started = System.currentTimeMillis();
+            long timeLimit = Thread.currentThread() == midlet.uiThread ? ELF_UI_TIME_LIMIT_MS : ELF_BG_TIME_LIMIT_MS;
             while (running && pc < memory.length - 3 && midlet.sys.containsKey(pid)) {
                 if (instructionCount++ > 200000000) {
                     midlet.print("ELF instruction limit reached", stdout, id, scope);
@@ -2098,7 +2125,15 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                     running = false;
                     break;
                 }
-                if ((instructionCount & 0xFFFF) == 0) { Thread.yield(); }
+                if ((instructionCount & 0xFFF) == 0) {
+                    Thread.yield();
+                    if (System.currentTimeMillis() - started > timeLimit) {
+                        midlet.print("ELF time limit reached", stdout, id, scope);
+                        registers[REG_A0] = 124;
+                        running = false;
+                        break;
+                    }
+                }
 
                 // Check pending signals
                 checkPendingSignals();
@@ -2148,8 +2183,15 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     public void runFromFork() {
         try {
             int instructionCount = 0;
+            long started = System.currentTimeMillis();
             while (running && pc < memory.length - 3 && midlet.sys.containsKey(pid)) {
                 if (instructionCount++ > 200000000) { break; }
+                if ((instructionCount & 0xFFF) == 0 && System.currentTimeMillis() - started > ELF_BG_TIME_LIMIT_MS) {
+                    midlet.print("ELF time limit reached", stdout, id, scope);
+                    registers[REG_A0] = 124;
+                    running = false;
+                    break;
+                }
                 checkPendingSignals();
                 int instruction = fetchInstruction(pc);
                 pc += 4;

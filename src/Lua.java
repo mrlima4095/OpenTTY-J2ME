@@ -4997,6 +4997,7 @@ public class Lua {
         }
 
         public void commandAction(Command c, Displayable d) {
+            midlet.uiThread = Thread.currentThread();
             try {
                 if (suPromptForm != null && d == suPromptForm) {
                     if (suPromptPrevious != null) { midlet.display.setCurrent(suPromptPrevious); }
@@ -5055,8 +5056,9 @@ public class Lua {
             catch (Exception e) { midlet.print(getTraceback(e), stdout); midlet.sys.remove(PID); } 
             catch (Error e) { if (!silent) { midlet.print(midlet.getCatch(e), stdout); } midlet.sys.remove(PID); }
         }
-        public void commandAction(Command c, Item item) { try { if (root instanceof LuaFunction) { ((LuaFunction) root).call(new Vector()); } } catch (Exception e) { midlet.print(getTraceback(e), stdout, id, father); midlet.sys.remove(PID); } catch (Error e) { if (!silent) { midlet.print(midlet.getCatch(e), stdout, id, father); } midlet.sys.remove(PID); } }
+        public void commandAction(Command c, Item item) { midlet.uiThread = Thread.currentThread(); try { if (root instanceof LuaFunction) { ((LuaFunction) root).call(new Vector()); } } catch (Exception e) { midlet.print(getTraceback(e), stdout, id, father); midlet.sys.remove(PID); } catch (Error e) { if (!silent) { midlet.print(midlet.getCatch(e), stdout, id, father); } midlet.sys.remove(PID); } }
         public void itemStateChanged(Item item) {
+            midlet.uiThread = Thread.currentThread();
             try {
                 if (root == LUA_NIL) { }
                 else if (root instanceof LuaFunction) { 
