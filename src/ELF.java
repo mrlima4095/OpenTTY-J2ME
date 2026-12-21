@@ -2916,12 +2916,17 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     private ELF cloneForFork() {
         String childPid = midlet.genpid();
         Hashtable childScope = midlet.cloneScope(scope);
-        Hashtable childArgs = args == null ? new Hashtable() : (Hashtable) args.clone();
+        Hashtable childArgs = args == null ? new Hashtable() : cloneHashtable(args);
         Process childProc = new Process(midlet, "elf", (String) scope.get("PWD"), midlet.getUser(id), id, childPid, stdout, childArgs, childScope);
         childProc.parentPid = pid;
         childProc.name = proc != null ? proc.name : "elf";
-        ELF c = new ELF(midlet, childArgs, stdout, childScope, id, childPid, childProc);
+        ELF c = new ELF();
+        c.midlet = midlet;
+        c.stdout = stdout;
         c.proc = childProc;
+        c.scope = childScope;
+        c.pid = childPid;
+        c.id = id;
         childProc.elf = c;
         // copy core execution state
         c.memory = new byte[memory.length];
@@ -2951,28 +2956,28 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         c.cleaned = false;
         c.nextUiHandle = nextUiHandle;
         c.nextJmpBufId = nextJmpBufId;
-        c.elfInfo = elfInfo == null ? null : (Hashtable) elfInfo.clone();
+        c.elfInfo = elfInfo == null ? null : cloneHashtable(elfInfo);
         c.args = childArgs;
         // copy tables (shallow: fds/streams are shared, which is expected for fork)
-        c.allocatedBlocks = (Hashtable) allocatedBlocks.clone();
-        c.fileDescriptors = (Hashtable) fileDescriptors.clone();
-        c.socketDescriptors = (Hashtable) socketDescriptors.clone();
+        c.allocatedBlocks = cloneHashtable(allocatedBlocks);
+        c.fileDescriptors = cloneHashtable(fileDescriptors);
+        c.socketDescriptors = cloneHashtable(socketDescriptors);
         c.socketReaders = new Hashtable();
-        c.jmpBufs = (Hashtable) jmpBufs.clone();
+        c.jmpBufs = cloneHashtable(jmpBufs);
         c.memoryMappings = cloneVectorShallow(memoryMappings);
         c.signalStack = cloneVectorShallow(signalStack);
-        c.uiObjects = (Hashtable) uiObjects.clone();
-        c.uiHandles = (Hashtable) uiHandles.clone();
+        c.uiObjects = cloneHashtable(uiObjects);
+        c.uiHandles = cloneHashtable(uiHandles);
         c.uiEvents = new Vector();
-        c.dynamicSymbols = (Hashtable) dynamicSymbols.clone();
-        c.neededLibraries = (Hashtable) neededLibraries.clone();
+        c.dynamicSymbols = cloneHashtable(dynamicSymbols);
+        c.neededLibraries = cloneHashtable(neededLibraries);
         c.globalSymbols = globalSymbols; // shared symbol cache
         c.sharedObjectMappings = cloneVectorShallow(sharedObjectMappings);
         c.loadedLibraries = cloneVectorShallow(loadedLibraries);
         c.dynSymNames = cloneVectorShallow(dynSymNames);
-        c.copyRelocs = (Hashtable) copyRelocs.clone();
-        c.libSymSizes = (Hashtable) libSymSizes.clone();
-        c.futexWaiters = (Hashtable) futexWaiters.clone();
+        c.copyRelocs = cloneHashtable(copyRelocs);
+        c.libSymSizes = cloneHashtable(libSymSizes);
+        c.futexWaiters = cloneHashtable(futexWaiters);
         // child sees return value 0
         c.registers[REG_A0] = 0;
         return c;
@@ -2981,6 +2986,15 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         Vector n = new Vector();
         if (v == null) return n;
         for (int i = 0; i < v.size(); i++) { n.addElement(v.elementAt(i)); }
+        return n;
+    }
+    private Hashtable cloneHashtable(Hashtable h) {
+        Hashtable n = new Hashtable();
+        if (h == null) return n;
+        for (Enumeration e = h.keys(); e.hasMoreElements(); ) {
+            Object k = e.nextElement();
+            n.put(k, h.get(k));
+        }
         return n;
     }
     private void handleExecve() {
