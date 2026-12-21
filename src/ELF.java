@@ -1110,44 +1110,28 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             return result instanceof Double ? ((Double) result).intValue() : 0;
         } catch (Exception e) { return -1; }
     }
-    private byte[] procReadAll(String path) throws Exception {
-        InputStream is = null;
-        ByteArrayOutputStream out = new ByteArrayOutputStream();
-        try {
-            is = midlet.getInputStream(path, scope);
-            if (is == null) { return null; }
-            byte[] buffer = new byte[1024];
-            int count;
-            while ((count = is.read(buffer)) != -1) { out.write(buffer, 0, count); }
-            return out.toByteArray();
-        } finally {
-            if (is != null) { try { is.close(); } catch (Exception e) { } }
-        }
-    }
     private int procCopy(int srcPtr, int destPtr) {
         if (srcPtr == 0 || destPtr == 0) { return -22; }
         String src = uiString(srcPtr), dest = uiString(destPtr);
         if (src.length() == 0 || dest.length() == 0) { return -22; }
+        InputStream is = null;
         try {
-            byte[] data = procReadAll(src);
-            if (data == null) { return 127; }
-            return midlet.write(midlet.joinpath(dest, scope), data, id, scope);
+            is = midlet.getInputStream(src, scope);
+            if (is == null) { return 127; }
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[1024];
+            int count;
+            while ((count = is.read(buffer)) != -1) { out.write(buffer, 0, count); }
+            is.close(); is = null;
+            return midlet.write(midlet.joinpath(dest, scope), out.toByteArray(), id, scope);
         } catch (Exception e) {
             return -1;
+        } finally {
+            if (is != null) { try { is.close(); } catch (Exception e) { } }
         }
     }
     private int httpStatus = 0;
     private static final int HTTP_BUFFER_SIZE = 16384;
-    private byte[] httpBodyBytes(int bodyPtr, int bodyLen) {
-        if (bodyPtr == 0 || bodyLen <= 0) { return null; }
-        byte[] body = new byte[bodyLen];
-        for (int i = 0; i < bodyLen; i++) {
-            int b = memByte(bodyPtr + i);
-            if (b < 0) { return null; }
-            body[i] = (byte) b;
-        }
-        return body;
-    }
     private int procGetprop(int keyPtr, int buffer, int size) {
         if (keyPtr == 0 || buffer == 0 || size <= 0) { return -22; }
         String key = uiString(keyPtr);
@@ -1162,59 +1146,56 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         libcWriteCStringN(buffer, value, size);
         return value.length();
     }
-    private void httpSendBody(HttpConnection conn, byte[] body) throws Exception {
-        conn.setRequestProperty("Content-Length", String.valueOf(body.length));
-        conn.setRequestProperty("Content-Type", "application/octet-stream");
-        OutputStream os = null;
-        try { os = conn.openOutputStream(); os.write(body); os.flush(); }
-        finally { if (os != null) { try { os.close(); } catch (Exception e) { } } }
-    }
-    private byte[] httpReadBody(HttpConnection conn) throws Exception {
-        InputStream is = null;
-        ByteArrayOutputStream response = new ByteArrayOutputStream();
-        try {
-            httpStatus = conn.getResponseCode();
-            is = conn.openInputStream();
-            byte[] buffer = new byte[HTTP_BUFFER_SIZE];
-            int count;
-            while ((count = is.read(buffer)) != -1) { response.write(buffer, 0, count); }
-            return response.toByteArray();
-        } finally {
-            if (is != null) { try { is.close(); } catch (Exception e) { } }
-        }
-    }
-    private int httpStoreResponse(int destPathPtr, int respBuf, int respCap, byte[] data) {
-        if (destPathPtr != 0) {
-            String dest = uiString(destPathPtr);
-            if (dest.length() == 0) { return -22; }
-            int result = midlet.write(midlet.joinpath(dest, scope), data, id, scope);
-            if (result == 0) { return data.length; }
-            return result;
-        }
-        if (respBuf == 0 || respCap <= 0) { return data.length; }
-        int n = Math.min(data.length, respCap - 1);
-        for (int i = 0; i < n && respBuf + i < memory.length; i++) { memory[respBuf + i] = data[i]; }
-        if (respBuf + n < memory.length) { memory[respBuf + n] = 0; }
-        return n;
-    }
     private int libcHttp(int methodPtr, int urlPtr, int bodyPtr, int bodyLen, int destPathPtr, int respBuf, int respCap) {
         HttpConnection conn = null;
+        InputStream is = null;
+        ByteArrayOutputStream response = new ByteArrayOutputStream();
         String method = uiString(methodPtr).toUpperCase();
         String url = uiString(urlPtr);
         if (method.length() == 0) { method = "GET"; }
         if (url.length() == 0) { return -22; }
         if (!url.startsWith("http://") && !url.startsWith("https://")) { url = "http://" + url; }
-        byte[] body = httpBodyBytes(bodyPtr, bodyLen);
-        if (bodyPtr != 0 && bodyLen > 0 && body == null) { return -14; }
+        byte[] body = null;
+        if (bodyPtr != 0 && bodyLen > 0) {
+            body = new byte[bodyLen];
+            for (int i = 0; i < bodyLen; i++) {
+                int b = memByte(bodyPtr + i);
+                if (b < 0) { return -14; }
+                body[i] = (byte) b;
+            }
+        }
         httpStatus = 0;
         try {
             conn = (HttpConnection) Connector.open(url);
             conn.setRequestMethod(method);
-            if (body != null) { httpSendBody(conn, body); }
-            return httpStoreResponse(destPathPtr, respBuf, respCap, httpReadBody(conn));
+            if (body != null) {
+                conn.setRequestProperty("Content-Length", String.valueOf(bodyLen));
+                conn.setRequestProperty("Content-Type", "application/octet-stream");
+                OutputStream os = null;
+                try { os = conn.openOutputStream(); os.write(body); os.flush(); }
+                finally { if (os != null) { try { os.close(); } catch (Exception e) { } } }
+            }
+            httpStatus = conn.getResponseCode();
+            is = conn.openInputStream();
+            byte[] buffer = new byte[HTTP_BUFFER_SIZE];
+            int count;
+            while ((count = is.read(buffer)) != -1) { response.write(buffer, 0, count); }
+            byte[] data = response.toByteArray();
+            if (destPathPtr != 0) {
+                String dest = uiString(destPathPtr);
+                if (dest.length() == 0) { return -22; }
+                int result = midlet.write(midlet.joinpath(dest, scope), data, id, scope);
+                return result == 0 ? data.length : result;
+            }
+            if (respBuf == 0 || respCap <= 0) { return data.length; }
+            int n = Math.min(data.length, respCap - 1);
+            for (int i = 0; i < n && respBuf + i < memory.length; i++) { memory[respBuf + i] = data[i]; }
+            if (respBuf + n < memory.length) { memory[respBuf + n] = 0; }
+            return n;
         } catch (Exception e) {
             return -1;
         } finally {
+            if (is != null) { try { is.close(); } catch (Exception e) { } }
             if (conn != null) { try { conn.close(); } catch (Exception e) { } }
         }
     }
