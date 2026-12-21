@@ -17,7 +17,7 @@ Copyright (C) 2026 - Mr. Lima
 [ ELF ]
 
 - Emulator syscall ABI migrated from ARM EABI to Linux RISC-V asm-generic (`unistd`) numbering (`ecall`, `a7` syscall number, `a0-a5` arguments, `a0` return), including `openat`-based file open/path handling.
-- `clone/fork` implemented by copying guest/process state; the child returns `0` and the parent returns the child PID. The raw `wait4` syscall was removed because guest wait loops could freeze the UI or leave background processes alive; use `opentty_waitpid` for child status instead.
+- `clone/fork` is disabled again: the syscall returns `-1` instead of copying guest/process state, and `wait4` reports `ECHILD` without waiting. Use `opentty_spawn` and `opentty_waitpid` for child processes.
 - RISC-V libc/lib32 wrappers, raw assembly demos, and busybox raw syscall wrappers updated to the new Linux RISC-V syscall numbers and rebuilt.
 - Added `getuid()` to the RISC-V libc wrapper, returning the emulator process uid used by VFS permission checks.
 - Added `opentty_copy(src, dest)`, the ELF equivalent of Lua's path-to-path `io.copy`, returning `0` on success and `127` when the source does not exist.

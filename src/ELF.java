@@ -99,7 +99,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         SYS_RECVFROM = 207, SYS_SETSOCKOPT = 208, SYS_GETSOCKOPT = 209, SYS_SHUTDOWN = 210,
         SYS_SENDMSG = 211, SYS_RECVMSG = 212, SYS_BRK = 214, SYS_MUNMAP = 215, SYS_MREMAP = 216,
         SYS_CLONE = 220, SYS_EXECVE = 221, SYS_MMAP = 222, SYS_FADVISE64 = 223, SYS_MPROTECT = 226,
-        SYS_MSYNC = 227, SYS_MADVISE = 233, SYS_ACCEPT4 = 242, SYS_PRLIMIT64 = 261,
+        SYS_MSYNC = 227, SYS_MADVISE = 233, SYS_ACCEPT4 = 242, SYS_WAIT4 = 260, SYS_PRLIMIT64 = 261,
         SYS_GETRANDOM = 278, SYS_STATX = 291, SYS_FACCESSAT2 = 439,
         // OpenTTY-private extensions (kept out of the Linux range)
         SYS_SETJMP = 4000, SYS_LONGJMP = 4001, SYS_SIGNAL = 4002, SYS_ALARM = 4003, SYS_SYSCALL = 0;
@@ -2111,22 +2111,6 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         return ITEM;
     }
 
-    // Run from a cloned state (used by fork/clone). Does not reset running/pc.
-    public void runFromFork() {
-        try {
-            int instructionCount = 0;
-            while (running && pc < memory.length - 3 && midlet.sys.containsKey(pid)) {
-                if (instructionCount++ > 200000000) { break; }
-                checkPendingSignals();
-                int instruction = fetchInstruction(pc);
-                pc += 4;
-                try { executeInstruction(instruction); }
-                catch (Exception e) { handleSignal(SIGSEGV); running = false; break; }
-            }
-        } catch (Throwable e) { running = false; }
-        finally { if (!uiWaiting) { executeFiniFunctions(); cleanup(); } }
-    }
-
     private int fetchInstruction(int addr) { return readIntLE(memory, addr); }
     // ===== RV32IM Core =====
     private int getReg(int r) { return (r == 0) ? 0 : registers[r]; }
@@ -2860,6 +2844,9 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             case SYS_GETRANDOM:
                 handleGetrandom();
                 break;
+            case SYS_WAIT4:
+                registers[REG_A0] = -10; // ECHILD
+                break;
             case SYS_STATX:
                 registers[REG_A0] = -38; // ENOSYS
                 break;
@@ -2897,104 +2884,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     // |
     // | Kernel
     // | (Process)
-    private void handleFork() { handleCloneSyscall(); }
-    private void handleCloneSyscall() {
-        // Minimal fork/clone: clone current execution state into a child process.
-        // Returns child pid to parent, 0 to child.
-        try {
-            ELF child = cloneForFork();
-            final String childPid = child.pid;
-            final ELF childElf = child;
-            midlet.sys.put(childPid, child.proc);
-            new Thread(new Runnable() { public void run() {
-                try { childElf.runFromFork(); }
-                catch (Throwable e) { childElf.running = false; }
-                if (midlet.sys.containsKey(childPid)) { noteProcessExited(childPid, childElf.proc); }
-            } }, "ELF-fork-" + childPid).start();
-            registers[REG_A0] = Integer.parseInt(childPid);
-        } catch (Throwable e) {
-            registers[REG_A0] = -1;
-        }
-    }
-    private ELF cloneForFork() {
-        String childPid = midlet.genpid();
-        Hashtable childScope = midlet.cloneScope(scope);
-        Hashtable childArgs = args == null ? new Hashtable() : cloneHashtable(args);
-        Process childProc = new Process(midlet, "elf", (String) scope.get("PWD"), midlet.getUser(id), id, childPid, stdout, childArgs, childScope);
-        childProc.parentPid = pid;
-        childProc.name = proc != null ? proc.name : "elf";
-        ELF c = new ELF(midlet, childArgs, stdout, childScope, id, childPid, childProc);
-        c.proc = childProc;
-        childProc.elf = c;
-        // copy core execution state
-        c.memory = new byte[memory.length];
-        System.arraycopy(memory, 0, c.memory, 0, memory.length);
-        c.registers = new int[registers.length];
-        System.arraycopy(registers, 0, c.registers, 0, registers.length);
-        c.signalHandlers = new int[signalHandlers.length];
-        System.arraycopy(signalHandlers, 0, c.signalHandlers, 0, signalHandlers.length);
-        c.pc = pc;
-        c.running = true;
-        c.stackPointer = stackPointer;
-        c.nextFd = nextFd;
-        c.processUmask = processUmask;
-        c.hostName = hostName;
-        c.alarmLeft = alarmLeft;
-        c.heapStart = heapStart;
-        c.heapEnd = heapEnd;
-        c.libcHeapFree = libcHeapFree;
-        c.libcHeapTop = libcHeapTop;
-        c.libcHeapRegionEnd = libcHeapRegionEnd;
-        c.libcHeapRegionStart = libcHeapRegionStart;
-        c.memoryWarningShown = memoryWarningShown;
-        c.pltGotAddr = pltGotAddr;
-        c.dynamicSectionAddr = dynamicSectionAddr;
-        c.gotBase = gotBase;
-        c.uiWaiting = false;
-        c.cleaned = false;
-        c.nextUiHandle = nextUiHandle;
-        c.nextJmpBufId = nextJmpBufId;
-        c.elfInfo = elfInfo == null ? null : cloneHashtable(elfInfo);
-        c.args = childArgs;
-        // copy tables (shallow: fds/streams are shared, which is expected for fork)
-        c.allocatedBlocks = cloneHashtable(allocatedBlocks);
-        c.fileDescriptors = cloneHashtable(fileDescriptors);
-        c.socketDescriptors = cloneHashtable(socketDescriptors);
-        c.socketReaders = new Hashtable();
-        c.jmpBufs = cloneHashtable(jmpBufs);
-        c.memoryMappings = cloneVectorShallow(memoryMappings);
-        c.signalStack = cloneVectorShallow(signalStack);
-        c.uiObjects = cloneHashtable(uiObjects);
-        c.uiHandles = cloneHashtable(uiHandles);
-        c.uiEvents = new Vector();
-        c.dynamicSymbols = cloneHashtable(dynamicSymbols);
-        c.neededLibraries = cloneHashtable(neededLibraries);
-        c.globalSymbols = globalSymbols; // shared symbol cache
-        c.sharedObjectMappings = cloneVectorShallow(sharedObjectMappings);
-        c.loadedLibraries = cloneVectorShallow(loadedLibraries);
-        c.dynSymNames = cloneVectorShallow(dynSymNames);
-        c.copyRelocs = cloneHashtable(copyRelocs);
-        c.libSymSizes = cloneHashtable(libSymSizes);
-        c.futexWaiters = cloneHashtable(futexWaiters);
-        // child sees return value 0
-        c.registers[REG_A0] = 0;
-        return c;
-    }
-    private Vector cloneVectorShallow(Vector v) {
-        Vector n = new Vector();
-        if (v == null) return n;
-        for (int i = 0; i < v.size(); i++) { n.addElement(v.elementAt(i)); }
-        return n;
-    }
-    private Hashtable cloneHashtable(Hashtable h) {
-        Hashtable n = new Hashtable();
-        if (h == null) return n;
-        for (Enumeration e = h.keys(); e.hasMoreElements(); ) {
-            Object k = e.nextElement();
-            n.put(k, h.get(k));
-        }
-        return n;
-    }
+    private void handleFork() { registers[REG_A0] = -1; }
+
     private void handleExecve() {
         int pathAddr = registers[REG_A0], argvAddr = registers[REG_A1], envpAddr = registers[REG_A2];
         if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -1; return; }
