@@ -238,3 +238,4 @@
 [2026-1.19.1-04x68]	Build #468 - ELF: wait4 now blocks until the child is reaped instead of spinning while it is still running, which froze busybox/c4/brainfuck in the foreground and left background processes alive; failed ELF loads no longer leave a running process, and the instruction limit now ends with a timeout status
 [2026-1.19.1-04x69]	Build #469 - ELF: wait4 no longer blocks on the UI thread; live children report ECHILD immediately so foreground wait loops cannot freeze the screen and background processes terminate
 [2026-1.19.1-04x70]	Build #470 - ELF: wait4 blocks only outside the UI thread and reaps before checking live children, so background fork/wait jobs terminate without freezing the foreground; added wall-clock limits for guest infinite loops
+[2026-1.19.1-04x71]	Build #471 - ELF: removed the raw wait4 syscall and wall-clock limits that could break startup; fork/clone remain and child status uses opentty_waitpid

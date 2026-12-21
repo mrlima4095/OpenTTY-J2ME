@@ -16,8 +16,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
     // Behavior Settings
     public long uptime = System.currentTimeMillis();
     public boolean useCache = true, debug = false;
-    // Event thread: ELF waits must fail fast here so the UI is never held.
-    public Thread uiThread = null;
     // |
     // System Objects
     public int lastID = 1000, lastPid = 1, memory_size = 512;
@@ -28,7 +26,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public Hashtable attributes = new Hashtable(), fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable();
     private Hashtable vfsFiles = new Hashtable();
     private boolean vfsReady = false;
-    public String username = read("/home/OpenRMS", globals), build = "2026-1.19.1-04x70";
+    public String username = read("/home/OpenRMS", globals), build = "2026-1.19.1-04x71";
     // | (Boot Menu / chroot)
     public String chroot = "";
     public Vector bootEntries = null;
@@ -47,7 +45,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     // |
     // MIDlet Loader
     // | (Triggers)
-    public void startApp() { uiThread = Thread.currentThread(); if (sys.containsKey("1")) { } else { loadBootMenu(); } }
+    public void startApp() { if (sys.containsKey("1")) { } else { loadBootMenu(); } }
     public void pauseApp() { }
     public void destroyApp(boolean unconditional) { notifyDestroyed(); }
     // |
@@ -308,7 +306,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
         return 0;
     }
     public void commandAction(Command c, Displayable d) {
-        uiThread = Thread.currentThread();
         if (c.getLabel() == "Exit") { destroyApp(true); }
         else if (d == taskMngr) {
             if (c.getLabel() == "Back") { if (taskMngrPids.size() == 0) { destroyApp(true); } else if (previous != null) { display.setCurrent(previous); } }
