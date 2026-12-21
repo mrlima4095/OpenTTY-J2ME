@@ -145,7 +145,7 @@ elseif arg[1] == "update" then
     end
 
     local url = server .. "/apps/" .. api .. "/sources.lua"
-    
+
     local ok, body = pcall(socket.http.get, url)
     if ok then
         ok, err = pcall(io.write, body, "/etc/sources")
