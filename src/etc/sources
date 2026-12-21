@@ -1,5 +1,5 @@
 return {
-    version = "1.19",
+    version = "1.19.1",
     mirror = {
         --["appmenu"] = { remote = "sys/appmenu/main.lua", here = "/bin/init", description = "Application Menu" },
         ["alert"] = { remote = "sys/alert.lua", here = "/bin/alert", description = "Show an alert, optionally with a gauge" },
