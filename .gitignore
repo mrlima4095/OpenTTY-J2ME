@@ -12,6 +12,8 @@ __pycache__/
 # on-device build output (release jars are snapshotted under dist/archive/)
 /dist/OpenTTY.jar
 /dist/OpenTTY.jad
+/dist/OpenTTY_midlet.jar
+/build/jdk8/
 
 # test suite build artifacts (compiled classes + rebuilt fixtures)
 /tests/java/build/

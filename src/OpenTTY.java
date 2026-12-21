@@ -2,7 +2,6 @@ import javax.microedition.lcdui.*;
 import javax.microedition.midlet.MIDlet;
 import javax.microedition.media.control.*;
 import javax.microedition.io.file.*;
-import javax.wireless.messaging.*;
 import javax.microedition.media.*;
 import javax.microedition.rms.*;
 import javax.microedition.io.*;
@@ -202,7 +201,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             for (int i = 1; i < parts.length; i++) { args.put(new Double(i), parts[i]); }
             String r = (root == null || root.length() == 0) ? "/" : root;
             chroot = r.equals("/") ? "" : r;
-            globals.put("PWD", "/home/"); globals.put("USER", "root"); globals.put("ROOT", r); globals.put("ALIAS", new Hashtable()); userID.put(username, 1000);
+            globals.put("PWD", "/home/"); globals.put("USER", "root"); globals.put("ROOT", r); globals.put("ALIAS", new Hashtable()); userID.put(username, new Integer(1000));
             // Real host name for `os.getenv("HOSTNAME")` (fetch, uname -n, xterm).
             attributes.put("HOSTNAME", hostName());
 
@@ -554,7 +553,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public int write(String filename, String data, int id, Hashtable scope) { return write(filename, data.getBytes(), id, scope); }
     public int write(String filename, byte[] data, int id, Hashtable scope) {
         if ((filename = redirect(solvepath(filename, scope))) == null || filename.length() == 0) { return 2; } 
-        else if (filename.startsWith("/mnt/")) { FileConnection fs = null; OutputStream out = null; try { fs = (FileConnection) Connector.open("file:///" + filename.substring(5), Connector.READ_WRITE); if (!fs.exists()) { fs.create(); } out = fs.openOutputStream(); out.write(data); out.flush(); } catch (Exception e) { return (e instanceof SecurityException) ? 13 : 1; } finally { out.close(); fs.close(); } } 
+        else if (filename.startsWith("/mnt/")) { FileConnection fs = null; OutputStream out = null; try { fs = (FileConnection) Connector.open("file:///" + filename.substring(5), Connector.READ_WRITE); if (!fs.exists()) { fs.create(); } out = fs.openOutputStream(); out.write(data); out.flush(); } catch (Exception e) { return (e instanceof SecurityException) ? 13 : 1; } finally { try { if (out != null) out.close(); } catch (Exception e) { } try { if (fs != null) fs.close(); } catch (Exception e) { } } } 
         else if (filename.startsWith("/home/")) {
             String rel = filename.substring(6);
             if (rel.length() == 0 || rel.endsWith("/")) { return 2; }

@@ -2920,13 +2920,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         Process childProc = new Process(midlet, "elf", (String) scope.get("PWD"), midlet.getUser(id), id, childPid, stdout, childArgs, childScope);
         childProc.parentPid = pid;
         childProc.name = proc != null ? proc.name : "elf";
-        ELF c = new ELF();
-        c.midlet = midlet;
-        c.stdout = stdout;
+        ELF c = new ELF(midlet, childArgs, stdout, childScope, id, childPid, childProc);
         c.proc = childProc;
-        c.scope = childScope;
-        c.pid = childPid;
-        c.id = id;
         childProc.elf = c;
         // copy core execution state
         c.memory = new byte[memory.length];
@@ -3888,7 +3883,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                     }
                 }
                 
-                fileDescriptors.remove(fd);
+                fileDescriptors.remove(new Integer(fd));
                 fileDescriptors.remove(fd + ":path");
                 registers[REG_A0] = 0;
             } catch (Exception e) { registers[REG_A0] = -1; }
