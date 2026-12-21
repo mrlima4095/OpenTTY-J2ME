@@ -717,6 +717,27 @@ case 'pin': {
     break;
 }
 
+case 'qr': {
+    // PNG of the active QR login code, small enough for a MIDP screen. The
+    // image is generated locally (phpqrcode + GD); the QR URL contains the
+    // short-lived Pinterest login token and must not be sent to a third party.
+    $state = pin_state_load();
+    if (!is_array($state) || empty($state['qr_token'])) {
+        pin_fail('qr: nenhum codigo ativo; comece de novo.');
+    }
+    if (!empty($state['qr_at']) && (time() - (int)$state['qr_at']) > PIN_QR_TTL) {
+        pin_fail('qr: codigo expirado; gere um novo.');
+    }
+    header('Content-Type: image/png');
+    header('Cache-Control: no-store');
+    // phpqrcode emits PHP 8.2+ deprecation notices; never let them corrupt PNG.
+    $old = error_reporting(0);
+    require_once __DIR__ . '/lib/phpqrcode/phpqrcode.php';
+    QRcode::png(pin_qr_url($state['qr_token']), false, QR_ECLEVEL_L, 4, 2);
+    error_reporting($old);
+    exit;
+}
+
 case 'qrstart': {
     // Cross-device login. The proxy asks Pinterest for a QR token and returns
     // the URL the phone should open/scan. No password or CAPTCHA is involved.
