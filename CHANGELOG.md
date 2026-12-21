@@ -19,8 +19,3 @@ Copyright (C) 2026 - Mr. Lima
 - Emulator syscall ABI migrated from ARM EABI to Linux RISC-V asm-generic (`unistd`) numbering (`ecall`, `a7` syscall number, `a0-a5` arguments, `a0` return), including `openat`-based file open/path handling.
 - `clone/fork` and `wait4` implemented (basic fork by copying guest/process state; child returns `0`, parent returns child PID; `wait4` reports exited/running child status).
 - RISC-V libc/lib32 wrappers, raw assembly demos, and busybox raw syscall wrappers updated to the new Linux RISC-V syscall numbers and rebuilt.
-- Added `opentty_http` to the OpenTTY C library: HTTP/HTTPS through the MIDP `HttpConnection` with arbitrary request methods (`GET`, `POST`, `PUT`, `DELETE`, ...), an optional request body, and either a caller buffer or a destination path for the response. The HTTP status is available immediately afterwards through `opentty_getprop("/http.status", ...)`; this keeps the call at seven arguments because `a7` carries the library id.
-- Added `getuid()` to the RISC-V libc wrapper, returning the emulator process uid used by VFS permission checks.
-- Added `opentty_copy(src, dest)`, the ELF equivalent of Lua's path-to-path `io.copy`, returning `0` on success and `127` when the source does not exist.
-- Added `opentty_getprop(key, buffer, size)`: keys without a leading `/` read MIDlet/JAD properties, while keys such as `/microedition.platform` read Java system properties.
-- Added the `res/apps/src/http.c` sample CLI (`http [-X METHOD] [-d BODY] [-o PATH] [-i] URL`) plus its built `res/apps/dist/http` binary, and fixed the desktop J2ME shim to allow request bodies on `POST`/`PUT` through `HttpURLConnection`.
