@@ -27,7 +27,7 @@ return {
         ["elflife"] = { remote = "dev/elflife", here = "/bin/elflife", depends = { "libinit" }, riscv = true, description = "Test OpenTTY ELF constructors and dependencies" },
         ["expr"] = { remote = "file/expr.lua", here = "/bin/expr", description = "Evaluate expressions" },
         ["factor"] = { remote = "file/factor", here = "/bin/factor", riscv = true, description = "Show prime factors of a number" },
-        ["explorer"] = { remote = "file/explorer.lua", here = "/bin/explorer", description = "File Explorer" },
+        ["explorer"] = { remote = "file/explorer.lua", here = "/bin/nemo", description = "File Explorer" },
         ["fetch"] = { remote = "sys/fetch.lua", here = "/bin/fetch", description = "Neofetch-style system info" },
         ["figlet"] = { remote = "file/figlet.lua", here = "/bin/figlet", description = "ASCII art text banners" },
         ["event"] = { remote = "sys/smile/event.lua", here = "/bin/event", description = "Event handler" },
