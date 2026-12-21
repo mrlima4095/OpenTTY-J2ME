@@ -113,7 +113,6 @@ elseif arg[1] == "remove" then
             print(":: package " .. pkg_name .. " not found")
         end
     end
-
 elseif arg[1] == "download" then
     if arg[2] and arg[3] then
         print(":: downloading " .. arg[2] .. " to " .. arg[3])
@@ -178,9 +177,24 @@ elseif arg[1] == "switch" then
         end
     else print(":: error switching package database: " .. tostring(stream)) end
 elseif arg[1] == "list" then
-    print(":: available packages (" .. #mirror .. "):")
-    for pkg_name, pkg in pairs(mirror) do
-        print(pkg_name .. " - " .. pkg.description)
+    if arg[2] == "riscv" then
+        local len = 0
+        local riscv = {}
+        for pkg_name, pkg in pairs(mirror) do
+            if pkg.riscv then
+                riscv[pkg_name] = pkg
+            end
+        end
+
+        print(":: available packages (" .. len .. "):")
+        for pkg_name, pkg in pairs(riscv) do
+            print(pkg_name .. " - " .. pkg.description)
+        end
+    else
+        print(":: available packages (" .. #mirror .. "):")
+        for pkg_name, pkg in pairs(mirror) do
+            print(pkg_name .. " - " .. pkg.description)
+        end
     end
 elseif arg[1] == "version" then
     print(":: pkg version " .. version)
