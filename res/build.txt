@@ -241,3 +241,4 @@
 [2026-1.19.1-04x71]	Build #471 - ELF: removed the raw wait4 syscall and wall-clock limits that could break startup; fork/clone remain and child status uses opentty_waitpid
 [2026-1.19.1-04x72]	Build #472 - ELF: disabled clone/fork again and restored the pre-fork wait4 stub so guest wait loops cannot clone the emulator or leave background processes alive
 [2026-1.19.1-04x73]	Build #473 - ELF: removed clone/fork and wait4 syscall dispatch entirely so guest process creation and waiting report ENOSYS instead of freezing the UI thread or leaving background processes alive
+[2026-1.19.1-04x74]	Build #474 - ELF: initialise gp from __global_pointer$ so gp-relative globals work in c4/c4cc/busybox (use memelf 1024 for their 60 KB pools); rebuilt hello-lcdui for the RISC-V ABI and made its alert show with a next screen and a proper event loop

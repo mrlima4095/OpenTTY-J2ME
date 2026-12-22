@@ -44,6 +44,7 @@ return {
         ["tail"] = { remote = "file/tail.lua", here = "/bin/tail", description = "Prints last lines of a file" },
         ["hexdump"] = { remote = "file/hexdump.lua", here = "/bin/hexdump", description = "Hex viewer for files" },
         ["hostname"] = { remote = "net/hostname.lua", here = "/bin/hostname", description = "Manage Host Name" },
+        ["hello-lcdui"] = { remote = "sys/hello-lcdui", here = "/bin/hello-lcdui", riscv = true, description = "LCDUI hello form with an alert demo" },
         ["htop"] = { remote = "sys/htop", here = "/bin/htop", description = "System Monitor" },
         ["ifconfig"] = { remote = "net/ifconfig.lua", here = "/bin/ifconfig", description = "Network Informations" },
         ["install"] = { remote = "sys/install.lua", here = "/bin/install", description = "Clone OpenTTY System" },

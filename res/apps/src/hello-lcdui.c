@@ -25,9 +25,11 @@ int main(void)
             alert = lcdui_new(LCDUI_ALERT, "Hello", value, 0);
             close = lcdui_command("Close", LCDUI_COMMAND_EXIT, 1);
             lcdui_add_command(alert, close);
-            lcdui_display(alert);
-            while (!lcdui_wait_event(&event)) { }
-            if (event.type == LCDUI_EVENT_COMMAND && event.command == close) { return 0; }
+            lcdui_show_alert(alert, form);
+            for (;;) {
+                if (!lcdui_wait_event(&event)) { continue; }
+                if (event.type == LCDUI_EVENT_COMMAND && event.command == close) { break; }
+            }
         }
     }
 }

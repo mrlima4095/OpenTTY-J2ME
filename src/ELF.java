@@ -68,7 +68,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     
     // RISC-V register constants (a0-a7 = x10-x17; a7 carries the syscall number)
     private static final int REG_A0 = 10, REG_A1 = 11, REG_A2 = 12, REG_A3 = 13, REG_A7 = 17;
-    private static final int REG_SP = 2, REG_LR = 1, REG_PC = 31;
+    private static final int REG_SP = 2, REG_GP = 3, REG_LR = 1, REG_PC = 31;
     
     // Opcodes RV32I
     private static final int RV_OP_LUI = 0x37, RV_OP_AUIPC = 0x17, RV_OP_JAL = 0x6F, RV_OP_JALR = 0x67,
@@ -279,6 +279,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         
         // Load sections first to get .bss info
         Hashtable sectionInfo = loadSections(elfData, e_shoff, e_shnum, e_shentsize);
+        initializeGlobalPointer(elfData, e_shoff, e_shnum, e_shentsize);
         
         pc = e_entry;
         registers[REG_SP] = stackPointer;
@@ -2304,6 +2305,32 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         registers[REG_SP] = savedSP;
         registers[REG_LR] = savedLR;
     }
+    // RISC-V compilers emit gp-relative accesses to small globals (__sdata/
+    // __sbss). The guest _start does not initialise x3, so copy st_value of
+    // __global_pointer$ from the static symbol table into gp. Without this,
+    // globals in larger programs (c4, c4cc, busybox) are read back as zero.
+    private void initializeGlobalPointer(byte[] elfData, int shoff, int shnum, int shentsize) {
+        for (int i = 0; i < shnum; i++) {
+            int header = shoff + i * shentsize;
+            if (header + 40 >= elfData.length) { break; }
+            if (readIntLE(elfData, header + 4) != 2) { continue; } // SHT_SYMTAB
+            int symOffset = readIntLE(elfData, header + 16), symSize = readIntLE(elfData, header + 20);
+            int link = readIntLE(elfData, header + 24), entrySize = readIntLE(elfData, header + 36);
+            if (entrySize < 16) { entrySize = 16; }
+            if (link < 0 || link >= shnum) { continue; }
+            int strOffset = readIntLE(elfData, shoff + link * shentsize + 16);
+            for (int off = 0; off + 16 <= symSize; off += entrySize) {
+                int symbol = symOffset + off, nameOffset = readIntLE(elfData, symbol);
+                if (nameOffset == 0 || symbol + 16 > elfData.length) { continue; }
+                String name = readString(elfData, strOffset + nameOffset, 64);
+                if (name.equals("__global_pointer$")) {
+                    registers[REG_GP] = readIntLE(elfData, symbol + 4);
+                    return;
+                }
+            }
+        }
+    }
+
     private Hashtable loadSections(byte[] elfData, int shoff, int shnum, int shentsize) {
         Hashtable sections = new Hashtable();
         
