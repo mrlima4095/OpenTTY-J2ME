@@ -98,8 +98,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         SYS_CONNECT = 203, SYS_GETSOCKNAME = 204, SYS_GETPEERNAME = 205, SYS_SENDTO = 206,
         SYS_RECVFROM = 207, SYS_SETSOCKOPT = 208, SYS_GETSOCKOPT = 209, SYS_SHUTDOWN = 210,
         SYS_SENDMSG = 211, SYS_RECVMSG = 212, SYS_BRK = 214, SYS_MUNMAP = 215, SYS_MREMAP = 216,
-        SYS_CLONE = 220, SYS_EXECVE = 221, SYS_MMAP = 222, SYS_FADVISE64 = 223, SYS_MPROTECT = 226,
-        SYS_MSYNC = 227, SYS_MADVISE = 233, SYS_ACCEPT4 = 242, SYS_WAIT4 = 260, SYS_PRLIMIT64 = 261,
+        SYS_EXECVE = 221, SYS_MMAP = 222, SYS_FADVISE64 = 223, SYS_MPROTECT = 226,
+        SYS_MSYNC = 227, SYS_MADVISE = 233, SYS_ACCEPT4 = 242, SYS_PRLIMIT64 = 261,
         SYS_GETRANDOM = 278, SYS_STATX = 291, SYS_FACCESSAT2 = 439,
         // OpenTTY-private extensions (kept out of the Linux range)
         SYS_SETJMP = 4000, SYS_LONGJMP = 4001, SYS_SIGNAL = 4002, SYS_ALARM = 4003, SYS_SYSCALL = 0;
@@ -2598,7 +2598,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     private int createSimpleStub(int size) { int stubAddr = findFreeMemoryRegion(size); if (stubAddr == 0) { return 0; } writeIntLE(memory, stubAddr, 0x00000513); writeIntLE(memory, stubAddr + 4, 0x00000073); writeIntLE(memory, stubAddr + 8, 0x00008067); return stubAddr; }
     private int createSyscallStub(String name) { int stubAddr = findFreeMemoryRegion(32); if (stubAddr == 0) { return 0; } int syscallNum = mapSyscallName(name); writeIntLE(memory, stubAddr, ((syscallNum & 0xFFF) << 20) | (17 << 7) | 0x13); writeIntLE(memory, stubAddr + 4, 0x00000073); writeIntLE(memory, stubAddr + 8, 0x00008067); return stubAddr; }
 
-    private int mapSyscallName(String name) { if (name.equals("exit") || name.indexOf("exit") != -1) { return SYS_EXIT; } if (name.equals("write") || name.indexOf("write") != -1) { return SYS_WRITE; } if (name.equals("read") || name.indexOf("read") != -1) { return SYS_READ; } if (name.equals("openat") || name.indexOf("open") != -1) { return SYS_OPENAT; } if (name.equals("close") || name.indexOf("close") != -1) { return SYS_CLOSE; } if (name.equals("brk") || name.indexOf("brk") != -1) { return SYS_BRK; } if (name.equals("clone") || name.indexOf("fork") != -1) { return SYS_CLONE; } if (name.equals("execve") || name.indexOf("exec") != -1) { return SYS_EXECVE; } return 0; }
+    private int mapSyscallName(String name) { if (name.equals("exit") || name.indexOf("exit") != -1) { return SYS_EXIT; } if (name.equals("write") || name.indexOf("write") != -1) { return SYS_WRITE; } if (name.equals("read") || name.indexOf("read") != -1) { return SYS_READ; } if (name.equals("openat") || name.indexOf("open") != -1) { return SYS_OPENAT; } if (name.equals("close") || name.indexOf("close") != -1) { return SYS_CLOSE; } if (name.equals("brk") || name.indexOf("brk") != -1) { return SYS_BRK; } if (name.equals("execve") || name.indexOf("exec") != -1) { return SYS_EXECVE; } return 0; }
     
     // Syscalls Handler
     // |
@@ -2608,10 +2608,6 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         int savedPC = pc;
 
         switch (number) {
-            case SYS_CLONE:
-                handleFork();
-                break;
-                
             case SYS_WRITE:
                 handleWrite();
                 break;
@@ -2844,9 +2840,6 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             case SYS_GETRANDOM:
                 handleGetrandom();
                 break;
-            case SYS_WAIT4:
-                registers[REG_A0] = -10; // ECHILD
-                break;
             case SYS_STATX:
                 registers[REG_A0] = -38; // ENOSYS
                 break;
@@ -2884,8 +2877,6 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     // |
     // | Kernel
     // | (Process)
-    private void handleFork() { registers[REG_A0] = -1; }
-
     private void handleExecve() {
         int pathAddr = registers[REG_A0], argvAddr = registers[REG_A1], envpAddr = registers[REG_A2];
         if (pathAddr < 0 || pathAddr >= memory.length) { registers[REG_A0] = -1; return; }

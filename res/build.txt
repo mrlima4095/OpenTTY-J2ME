@@ -240,3 +240,4 @@
 [2026-1.19.1-04x70]	Build #470 - ELF: wait4 blocks only outside the UI thread and reaps before checking live children, so background fork/wait jobs terminate without freezing the foreground; added wall-clock limits for guest infinite loops
 [2026-1.19.1-04x71]	Build #471 - ELF: removed the raw wait4 syscall and wall-clock limits that could break startup; fork/clone remain and child status uses opentty_waitpid
 [2026-1.19.1-04x72]	Build #472 - ELF: disabled clone/fork again and restored the pre-fork wait4 stub so guest wait loops cannot clone the emulator or leave background processes alive
+[2026-1.19.1-04x73]	Build #473 - ELF: removed clone/fork and wait4 syscall dispatch entirely so guest process creation and waiting report ENOSYS instead of freezing the UI thread or leaving background processes alive
