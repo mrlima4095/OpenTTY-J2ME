@@ -1,6 +1,6 @@
 # OpenTTY releases
 
-Dates come from the packaged JAR entry timestamps in `dist/archive/` (1.12 uses its release commit date).
+Dates follow the original release tag dates (1.12 uses its release commit date).
 
 | Version | Patch | Release | Date |
 | --- | --- | --- | --- |
@@ -13,8 +13,8 @@ Dates come from the packaged JAR entry timestamps in `dist/archive/` (1.12 uses 
 | 1.6 | FS Update | - | 01/08/2024 |
 | 1.6.1 | - | - | 03/08/2024 |
 | 1.6.2 | - | - | 04/08/2024 |
-| 1.6.4 | - | - | 06/08/2024 |
-| 1.7 | FS Update | - | 08/08/2024 |
+| 1.6.4 | - | - | 04/08/2024 |
+| 1.7 | FS Update | - | 06/08/2024 |
 | 1.8 | Netman Update | stable | 17/08/2024 |
 | 1.8.1 | - | mod | 23/08/2024 |
 | 1.8.2 | - | beta | 27/08/2024 |
@@ -25,7 +25,7 @@ Dates come from the packaged JAR entry timestamps in `dist/archive/` (1.12 uses 
 | 1.9 | OpenTTY Revolution | stable | 16/10/2024 |
 | 1.9.1 | - | mod | 28/10/2024 |
 | 1.10 | Misc Update | stable | 12/11/2024 |
-| 1.11 | API Update | stable | 28/12/2024 |
+| 1.11 | API Update | stable | 26/12/2024 |
 | 1.11.1 | - | stable | 15/01/2025 |
 | 1.12 | UI Update | stable | 20/01/2025 |
 | 1.12.1 | - | beta | 24/01/2025 |
