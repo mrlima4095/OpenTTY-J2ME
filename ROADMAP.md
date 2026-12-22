@@ -40,16 +40,14 @@ know what to tackle first.
 
 ## Milestones by version
 
-### 1.19.1
+### 27.1
 - ⬜ **Zip API** — P0 · L
-
-### 1.20
 - ⬜ Pipes (kernel) — P0 · M
 - ⬜ Core shell utilities (`mv`, `ln`, `basename`, `dirname`, `test`, `which`) — P0 · S
 - ⬜ `bg` / `fg` — P1 · S
 - ⬜ Complete `fstat`, `stat` in the ELF emulator — P1 · M
 
-### 1.21
+### 27.1.1
 - ⬜ Permission system + Groups — P1 · L
 - ⬜ Task scheduler — P1 · L
 - ⬜ Event handler — P1 · M
