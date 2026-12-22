@@ -3,7 +3,7 @@ Copyright (C) 2026 - Mr. Lima
 
 ---
 
-Release 1.19.1 (build 2026-1.19.1-04x80)
+Release 1.19.1 (build 2026-1.19.1-04x82)
 
 [ Shell ]
 
@@ -32,6 +32,7 @@ Release 1.19.1 (build 2026-1.19.1-04x80)
 - `hello-lcdui` was rebuilt for the RISC-V ABI; its Close command exits through a clean RISC-V `exit` syscall.
 - ELF processes are named after their executable basename by default, and catalog ELF apps call `opentty_setproc("name", ...)`, so `ps` and the task manager display `c4cc`, `c4`, `elflife`, `hello-lcdui`, etc. instead of a generic `elf` label.
 - `res/lib/opentty.h` socket wrappers now use the Linux RISC-V syscall numbers (`198`-`209`); rebuilt `nc2`, `nc-c`, `udp-echo` and `tcp-echo`, and wired `sethostname`/`gethostname` into syscall dispatch.
+- `uname` now mirrors the Lua `/bin/uname` values: `J2ME` as sysname, the host name from `/etc/hostname`, `VERSION` as release, the build string as version, `PROFILE` as machine, and `CONFIG` as domain name; the bounds check now covers all six 65-byte fields.
 
 [ Tests ]
 

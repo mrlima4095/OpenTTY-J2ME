@@ -249,3 +249,4 @@
 [2026-1.19.1-04x79]	ELF: name ELF processes after their executable basename by default and call opentty_setproc("name", ...) in all 1.19.1 catalog ELF apps so ps/task manager show c4cc, c4, elflife, etc. instead of generic elf
 [2026-1.19.1-04x80]	ELF: sync res/lib/opentty.h socket syscalls with the Linux RISC-V ABI and rebuild nc2/tcp-echo/udp-echo; keep the JVM and Lua test suites green before the 1.19.1 release
 [2026-1.19.1-04x81]	ELF: reset default guest RAM to 512 KB; increase it on demand with memelf <kb> (the memory-exhaustion hint now points to memelf)
+[2026-1.19.1-04x82]	ELF: uname now mirrors Lua /bin/uname (J2ME sysname, /etc/hostname nodename, VERSION release, build version, PROFILE machine, CONFIG domainname) and checks the full 6x65-byte buffer
