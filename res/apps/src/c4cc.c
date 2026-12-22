@@ -71,21 +71,32 @@ void patchat(int at,int to)
 void expr();
 int same(char *a,char *b) { int i=0; while(a[i]&&a[i]==b[i])i++;return !a[i]&&!b[i]; }
 void call(char *name)
-{ int n=0,id=-1; need('(' ,"expected '('");
+{ int n=0,id=-1,nargs; need('(' ,"expected '('");
   while(tok!=')'&&tok!=Eof) { if(n>=7) {error("at most seven call arguments");break;} expr(); push(); n++; if(tok==',') next(); else break; }
   need(')',"expected ')' after arguments");
+  nargs=n;
   while(n) { n--; pop(5); addi(10+n,5,0); }
-  /* Calls use a0..a6.  Raw file syscalls share the OpenTTY EABI. */
+  /* Calls use a0..a6.  File syscalls use the current RISC-V EABI, not the
+   * old ARM numbers: read=63, write=64, close=57, exit=93 and open() is
+   * openat(AT_FDCWD=-100, path, flags, mode) with the arguments shifted one
+   * register up. */
   if(same(name,"puts")) id=1018;
   else if(same(name,"putchar")) id=1017;
   else if(same(name,"printf")) id=1019;
   else if(same(name,"malloc")) id=1023;
   else if(same(name,"free")) id=1026;
   else if(same(name,"memset")) id=1012;
-  else if(same(name,"open")) id=5;
-  else if(same(name,"read")) id=3;
-  else if(same(name,"write")) id=4;
-  else if(same(name,"close")) id=6;
+  else if(same(name,"open")) {
+      addi(14,10,0);                       /* a4 = path */
+      if(nargs>=3) addi(13,12,0); else addi(13,0,0);  /* a3 = mode */
+      if(nargs>=2) addi(12,11,0); else addi(12,0,0);  /* a2 = flags */
+      addi(11,14,0);                       /* a1 = path */
+      li(10,-100);                         /* a0 = AT_FDCWD */
+      id=56;                               /* SYS_openat */
+  }
+  else if(same(name,"read")) id=63;
+  else if(same(name,"write")) id=64;
+  else if(same(name,"close")) id=57;
   else {error("unsupported call (puts, putchar, printf, malloc, free, memset, open, read, write, close)");return;}
   ecall(id);
 }
@@ -114,7 +125,7 @@ void declaration()
 void statement()
 { int a,b;
  if(tok==Id&&named("int")) {declaration();return;} if(tok==Id&&named("char")) {declaration();return;}
- if(tok==Id&&named("return")) {next();expr();need(';',"expected ';' after return"); ecall(1);return;}
+ if(tok==Id&&named("return")) {next();expr();need(';',"expected ';' after return"); ecall(93);return;}
  if(tok==Id&&named("if")) {next();need('(',"expected '(' after if");expr();need(')',"expected ')' after if");branch(0,10);a=nc-1;statement();if(tok==Id&&named("else")){jump();b=nc-1;patchat(a,nc);next();statement();patchat(b,nc);}else patchat(a,nc);return;}
  if(tok==Id&&named("while")) {next();a=nc;need('(',"expected '(' after while");expr();need(')',"expected ')' after while");branch(0,10);b=nc-1;statement();jump();patchat(nc-1,a);patchat(b,nc);return;}
  if(tok=='{') {block();return;} if(tok==';') {next();return;} expr();need(';',"expected ';' after expression");
@@ -316,7 +327,7 @@ int main(int argc,char **argv)
  if(argc<2||argc>3){printf("usage: c4cc source.c [output]\n");return 1;} src=malloc(MAXSRC);dst=malloc(MAXSRC);data=malloc(MAXDATA);code=malloc(MAXCODE*4);apatch=malloc(MAXPATCH*4);atarget=malloc(MAXPATCH*4);if(!src||!dst||!data||!code||!apatch||!atarget){printf("c4cc: out of memory\n");return 1;}
  line=1;if(!sourcefile(argv[1],0,&used))return 1;src[used]=0;if(!preprocess())return 1;src=dst;p=src;line=1;next();
  if(!(tok==Id&&named("int"))){error("expected int main definition");}else next(); if(!(tok==Id&&named("main"))){error("expected main");}else next();need('(' ,"expected '(' after main");while(tok!=')'&&tok!=Eof)next();need(')',"expected ')' after main parameters");addi(2,2,-512);addi(8,2,512);block();if(tok!=Eof)error("only one main definition is supported"); if(failed)return 1;
- li(10,0);ecall(1); /* fixed frame leaves expression pushes safely below locals */
+ li(10,0);ecall(93); /* fixed frame leaves expression pushes safely below locals */
  text=nc*4; for(i=0;i<na;i++){addr=BASE+text+atarget[i];code[apatch[i]]=(((addr+0x800)>>12)<<12)|(10<<7)|0x37;code[apatch[i]+1]=(((addr-((addr+0x800)>>12<<12))&4095)<<20)|(10<<15)|(10<<7)|0x13;}
  if(argc==3)copyname(out,argv[2]);else{copyname(out,argv[1]);for(i=0;out[i];i++);if(i>2&&out[i-2]=='.'&&out[i-1]=='c')out[i-2]=0;}fd=open(out,0x241,0755);if(fd<0){printf("c4cc: cannot create %s\n",out);return 1;}for(i=0;i<256;i++)hdr[i]=0;hdr[0]=127;hdr[1]='E';hdr[2]='L';hdr[3]='F';hdr[4]=1;hdr[5]=1;hdr[6]=1;put16(hdr,16,2);put16(hdr,18,243);put32(hdr,20,1);put32(hdr,24,BASE);put32(hdr,28,52);put16(hdr,40,52);put16(hdr,42,32);put16(hdr,44,1);put32(hdr,52,1);put32(hdr,56,256);put32(hdr,60,BASE);put32(hdr,64,BASE);put32(hdr,68,text+nd);put32(hdr,72,text+nd);put32(hdr,76,5);put32(hdr,80,4096);write(fd,hdr,256);for(i=0;i<nc;i++){put32(word,0,code[i]);write(fd,word,4);}if(nd)write(fd,data,nd);close(fd);printf("c4cc: wrote %s (%d bytes)\n",out,256+text+nd);return 0;
 }
