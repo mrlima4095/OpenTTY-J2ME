@@ -247,3 +247,4 @@
 [2026-1.19.1-04x77]	Build #477 - c4cc: emit the current RISC-V syscall ABI in generated ELFs (exit=93, read=63, write=64, close=57, open->openat with AT_FDCWD) so compiled programs terminate instead of running forever on the UI thread
 [2026-1.19.1-04x78]	Build #478 - ELF: fix canonical PLT self-loops and resolve sibling shared-library imports, let constructors/destructors finish before cleanup and on kill; c4cc: accept int main(int argc, char **argv); rebuild libinit.so with DT_NEEDED
 [2026-1.19.1-04x79]	ELF: name ELF processes after their executable basename by default and call opentty_setproc("name", ...) in all 1.19.1 catalog ELF apps so ps/task manager show c4cc, c4, elflife, etc. instead of generic elf
+[2026-1.19.1-04x80]	ELF: sync res/lib/opentty.h socket syscalls with the Linux RISC-V ABI and rebuild nc2/tcp-echo/udp-echo; keep the JVM and Lua test suites green before the 1.19.1 release

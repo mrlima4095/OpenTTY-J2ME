@@ -465,45 +465,47 @@ Prefer `opentty.h` from C. RV32IM assembly passes arguments in `a0` through
     ecall
 ```
 
-The `ecall` derives from ARM EABI. Supported kernel syscalls in `src/ELF.java`
+Syscall numbers follow the Linux RISC-V generic ABI (`a7` = number,
+`a0`-`a5` = arguments, result in `a0`). Supported calls in `src/ELF.java`
 (`handleSyscall`) are:
-
-- `1 exit`, `2 fork` (always fails, returns `-1`), `3 read`, `4 write`,
-  `5 open`, `6 close`, `8 creat`, `10 unlink`, `11 execve`, `12 chdir`,
-  `13 time`, `19 lseek`, `20 getpid`, `27 alarm`, `33 access`, `37 kill`,
-  `39 mkdir`, `40 rmdir`, `41 dup`, `42 pipe`, `45 brk`, `48 signal`,
-  `54 ioctl`, `55 fcntl`, `60 umask`, `63 dup2`, `64 getppid`,
-  `66 setsid`, `67 sigaction`, `77 getrusage`, `78 gettimeofday`,
-  `85 readlink`, `91 munmap`, `92 truncate`, `93 ftruncate`,
-  `96 setjmp`, `97 longjmp`, `106 stat`, `108 fstat`, `118 fsync`,
-  `119 sigreturn`, `122 uname`, `125 mprotect`, `126 sigprocmask`,
-  `140 getpriority`, `141 setpriority`, `142 select`, `158 sched_yield`,
-  `162 nanosleep`, `163 mremap`, `168 poll`, `170 sethostname`,
-  `172 gethostname`, `183 getcwd`, `191 getrlimit`, `192 mmap`,
-  `199 getuid32`, `200 getgid32`, `201 geteuid32`, `202 getegid32`,
-  `217 getdents`, `224 gettid`, `240 futex`, and the socket family
-  `281`-`295` (`socket`, `bind`, `connect`, `listen`, `accept`,
-  `getsockname`, `getpeername`, `send`, `sendto`, `recv`, `recvfrom`,
-  `shutdown`, `setsockopt`, `getsockopt`).
+`17 getcwd`, `23 dup`, `24 dup3`, `25 fcntl`, `29 ioctl`, `34 mkdirat`,
+`35 unlinkat`, `48 faccessat`, `49 chdir`, `56 openat`, `57 close`,
+`59 pipe2`, `61 getdents64`, `62 lseek`, `63 read`, `64 write`, `65 readv`,
+`66 writev`, `67 pread64`, `68 pwrite64`, `71 sendfile`, `78 readlinkat`,
+`79 newfstatat`, `80 fstat`, `82 fsync`, `93 exit`, `94 exit_group`,
+`98 futex`, `101 nanosleep`, `113 clock_gettime`, `115 clock_nanosleep`,
+`124 sched_yield`, `129 kill`, `134 rt_sigaction`, `135 rt_sigprocmask`,
+`140 setpriority`, `141 getpriority`, `157 setsid`, `160 uname`,
+`161 sethostname`, `162 gethostname`, `165 getrusage`, `166 umask`,
+`169 gettimeofday`, `172 getpid`,
+`173 getppid`, `174 getuid`, `175 geteuid`, `176 getgid`, `177 getegid`,
+`178 gettid`, `191 getrlimit`, `214 brk`, `215 munmap`, `216 mremap`,
+`222 mmap`, `226 mprotect`, `261 prlimit64`, `278 getrandom`, `291 statx`,
+`439 faccessat2`, the socket family `198 socket`, `200 bind`, `201 listen`,
+`202 accept`, `203 connect`, `204 getsockname`, `205 getpeername`,
+`206 sendto`, `207 recvfrom`, `208 setsockopt`, `209 getsockopt`,
+`210 shutdown`, and private extensions `4000 setjmp`, `4001 longjmp`,
+`4002 signal`, `4003 alarm`. `220 clone` and `260 wait4` are not
+implemented (return `-ENOSYS`).
 
 Behavior notes:
-- `pipe` (`42`) returns two real file descriptors into the guest fd table
+- `pipe2` (`59`) returns two real file descriptors into the guest fd table
   backed by an in-process FIFO: `write` appends, `read` drains, both block or
   return `0` when the guest pipe has no data, and `fstat` reports `S_IFIFO`.
   Pipe fds are closed by `close` like any other fd.
-- `alarm` (`27`) stores the requested seconds per-process and returns the
+- `alarm` (`4003`) stores the requested seconds per-process and returns the
   previous value (time is not advanced; this is a placeholder for
   `signal(SIGALRM)`).
-- `umask` (`60`) returns the old per-process umask and sets the new one
+- `umask` (`166`) returns the old per-process umask and sets the new one
   (`mode & 0777`). `setpriority`/`getpriority` store the process priority.
-- `setsid` (`66`) returns the process PID (the process is its own session
-  leader), `getgid32`/`getegid32` return `0` (root group).
-- `getrusage` (`77`) zero-fills the 144-byte `struct rusage` and returns `0`.
-- `access` (`33`) checks the path against the VFS/RMS and `/mnt`, returning
-  `0` or `-ENOENT`. `readlink` (`85`) always reports `-EINVAL` (no symlinks)
-  for existing paths and `-ENOENT` otherwise.
-- `gethostname` (`172`) returns the per-process host name, seeded from
-  `/etc/hostname` (fallback `opentty`) on first use; `sethostname` (`170`,
+- `setsid` (`157`) returns the process PID (the process is its own session
+  leader), `getgid`/`getegid` return `0` (root group).
+- `getrusage` (`165`) zero-fills the 144-byte `struct rusage` and returns `0`.
+- `faccessat`/`faccessat2` (`48`/`439`) check the path against the VFS/RMS
+  and `/mnt`, returning `0` or `-ENOENT`. `readlinkat` (`78`) always reports
+  `-EINVAL` (no symlinks) for existing paths and `-ENOENT` otherwise.
+- `gethostname` (`162`) returns the per-process host name, seeded from
+  `/etc/hostname` (fallback `opentty`) on first use; `sethostname` (`161`,
   name length capped at 64 bytes) updates it **and** persists it to
   `/etc/hostname`, so both the Lua shell and ELF guests share one host name
   like a real system.

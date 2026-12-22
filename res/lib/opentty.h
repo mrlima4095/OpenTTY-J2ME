@@ -73,8 +73,8 @@ int open(const char *path, int flags, int mode);
 int close(int fd);
 int brk(void *address);
 
-/* IPv4 sockets use the OpenTTY raw-syscall ABI.  sin_port is stored in
- * network byte order; use sockaddr_in_init() rather than filling it directly. */
+/* IPv4 sockets use the Linux RISC-V generic syscall ABI.  sin_port is stored
+ * in network byte order; use sockaddr_in_init() rather than filling it directly. */
 #define AF_INET       2
 #define SOCK_STREAM   1
 #define SOCK_DGRAM    2
@@ -144,15 +144,15 @@ static void sockaddr_in_init(struct sockaddr_in *address, int port, int a, int b
     for (i = 0; i < 8; i++) { address->sin_zero[i] = 0; }
 }
 
-static int socket(int domain, int type, int protocol) { return opentty_syscall3(281, domain, type, protocol); }
-static int bind(int fd, const struct sockaddr_in *address, int length) { return opentty_syscall3(282, fd, (int)address, length); }
-static int connect(int fd, const struct sockaddr_in *address, int length) { return opentty_syscall3(283, fd, (int)address, length); }
-static int listen(int fd, int backlog) { return opentty_syscall3(284, fd, backlog, 0); }
-static int accept(int fd, struct sockaddr_in *address, int *length) { return opentty_syscall3(285, fd, (int)address, (int)length); }
-static int sendto(int fd, const void *buffer, int length, int flags, const struct sockaddr_in *address, int address_length) { return opentty_syscall6(290, fd, (int)buffer, length, flags, (int)address, address_length); }
-static int recvfrom(int fd, void *buffer, int length, int flags, struct sockaddr_in *address, int *address_length) { return opentty_syscall6(292, fd, (int)buffer, length, flags, (int)address, (int)address_length); }
-static int setsockopt(int fd, int level, int option, const void *value, int length) { return opentty_syscall5(294, fd, level, option, (int)value, length); }
-static int getsockopt(int fd, int level, int option, void *value, int *length) { return opentty_syscall5(295, fd, level, option, (int)value, (int)length); }
+static int socket(int domain, int type, int protocol) { return opentty_syscall3(198, domain, type, protocol); }
+static int bind(int fd, const struct sockaddr_in *address, int length) { return opentty_syscall3(200, fd, (int)address, length); }
+static int connect(int fd, const struct sockaddr_in *address, int length) { return opentty_syscall3(203, fd, (int)address, length); }
+static int listen(int fd, int backlog) { return opentty_syscall3(201, fd, backlog, 0); }
+static int accept(int fd, struct sockaddr_in *address, int *length) { return opentty_syscall3(202, fd, (int)address, (int)length); }
+static int sendto(int fd, const void *buffer, int length, int flags, const struct sockaddr_in *address, int address_length) { return opentty_syscall6(206, fd, (int)buffer, length, flags, (int)address, address_length); }
+static int recvfrom(int fd, void *buffer, int length, int flags, struct sockaddr_in *address, int *address_length) { return opentty_syscall6(207, fd, (int)buffer, length, flags, (int)address, (int)address_length); }
+static int setsockopt(int fd, int level, int option, const void *value, int length) { return opentty_syscall5(208, fd, level, option, (int)value, length); }
+static int getsockopt(int fd, int level, int option, void *value, int *length) { return opentty_syscall5(209, fd, level, option, (int)value, (int)length); }
 int opentty_socket_reader_start(int fd, int output_item);
 int opentty_socket_reader_stop(int fd);
 

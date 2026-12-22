@@ -91,7 +91,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         SYS_SETPRIORITY = 140, SYS_GETPRIORITY = 141, SYS_REBOOT = 142, SYS_SETREGID = 143,
         SYS_SETGID = 144, SYS_SETREUID = 145, SYS_SETUID = 146, SYS_SETRESUID = 147,
         SYS_TIMES = 153, SYS_SETPGID = 154, SYS_GETPGID = 155, SYS_GETSID = 156, SYS_SETSID = 157,
-        SYS_UNAME = 160, SYS_SETHOSTNAME = 161, SYS_GETRUSAGE = 165, SYS_UMASK = 166,
+        SYS_UNAME = 160, SYS_SETHOSTNAME = 161, SYS_GETHOSTNAME = 162, SYS_GETRUSAGE = 165, SYS_UMASK = 166,
         SYS_GETTIMEOFDAY = 169, SYS_GETPID = 172, SYS_GETPPID = 173, SYS_GETUID = 174,
         SYS_GETEUID = 175, SYS_GETGID = 176, SYS_GETEGID = 177, SYS_GETTID = 178, SYS_SYSINFO = 179,
         SYS_SOCKET = 198, SYS_SOCKETPAIR = 199, SYS_BIND = 200, SYS_LISTEN = 201, SYS_ACCEPT = 202,
@@ -2819,6 +2819,12 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                 
             case SYS_UNAME:
                 handleUname();
+                break;
+            case SYS_SETHOSTNAME:
+                handleSethostname();
+                break;
+            case SYS_GETHOSTNAME:
+                handleGethostname();
                 break;
                 
             case SYS_FCNTL:

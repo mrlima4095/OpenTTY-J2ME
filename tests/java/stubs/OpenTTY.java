@@ -19,6 +19,10 @@ public class OpenTTY {
     public int getCallerUid(Hashtable scope) { return 0; }
     public String hostName() { return "localhost"; }
     public String hostName(Hashtable scope) { return "localhost"; }
+    public String getAppProperty(String key) {
+        Object value = key == null ? null : attributes.get(key);
+        return value != null ? value.toString() : (key == null ? null : System.getProperty(key, null));
+    }
     public void print(String message, Object stdout, int id, Hashtable scope, boolean newLine) { }
     public void print(String message, Object stdout, int id, Hashtable scope) { }
     public void print(String message, Object stdout) { }

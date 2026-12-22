@@ -470,7 +470,7 @@ local function homeCount(dir, name)
 end
 os.remove("/home/hpcheck")
 check("mkdir /home/hpcheck", os.mkdir("/home/hpcheck") == 0)
-check("/home lists the folder once", homeCount("/home", "hpcheck") == 1, tostring(homeCount("/home", "hpcheck")))
+check("/home lists the folder once", homeCount("/home", "hpcheck/") == 1, tostring(homeCount("/home", "hpcheck/")))
 check("write inside a /home folder", io.write("paged", "/home/hpcheck/note.txt") == 0)
 check("read inside a /home folder", io.read("/home/hpcheck/note.txt") == "paged", io.read("/home/hpcheck/note.txt"))
 check("folder listing shows the file once", homeCount("/home/hpcheck", "note.txt") == 1, tostring(homeCount("/home/hpcheck", "note.txt")))
