@@ -250,3 +250,4 @@
 [2026-1.19.1-04x80]	ELF: sync res/lib/opentty.h socket syscalls with the Linux RISC-V ABI and rebuild nc2/tcp-echo/udp-echo; keep the JVM and Lua test suites green before the 1.19.1 release
 [2026-1.19.1-04x81]	ELF: reset default guest RAM to 512 KB; increase it on demand with memelf <kb> (the memory-exhaustion hint now points to memelf)
 [2026-1.19.1-04x82] Release 1.19.1
+[2026-1.19.1-04x83] 1.19.2 Suite Case
