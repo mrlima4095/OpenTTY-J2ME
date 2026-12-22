@@ -4798,12 +4798,12 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             return;
         }
 
-        String sysname = "Linux";
-        String nodename = "opentty";
-        String release = "3.2.0";
+        String sysname = "OpenTTY";
+        String nodename = midlet.read("/etc/hostname", scope);
+        String release = midlet.getAppProperty("MIDlet-Version");
         String version = "#1 " + midlet.build;
         String machine = "riscv32";
-        String domainname = "";
+        String domainname = System.getProperty("microedition.configuration");
         
         writeString(memory, buf, sysname, 65);
         writeString(memory, buf + 65, nodename, 65);
