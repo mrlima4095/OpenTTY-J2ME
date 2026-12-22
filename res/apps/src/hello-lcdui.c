@@ -28,7 +28,7 @@ int main(void)
             lcdui_show_alert(alert, form);
             for (;;) {
                 if (!lcdui_wait_event(&event)) { continue; }
-                if (event.type == LCDUI_EVENT_COMMAND && event.command == close) { break; }
+                if (event.type == LCDUI_EVENT_COMMAND && event.command == close) { return 0; }
             }
         }
     }

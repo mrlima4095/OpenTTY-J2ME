@@ -243,3 +243,4 @@
 [2026-1.19.1-04x73]	Build #473 - ELF: removed clone/fork and wait4 syscall dispatch entirely so guest process creation and waiting report ENOSYS instead of freezing the UI thread or leaving background processes alive
 [2026-1.19.1-04x74]	Build #474 - ELF: initialise gp from __global_pointer$ so gp-relative globals work in c4/c4cc/busybox (use memelf 1024 for their 60 KB pools); rebuilt hello-lcdui for the RISC-V ABI and made its alert show with a next screen and a proper event loop
 [2026-1.19.1-04x75]	Build #475 - ELF: default guest RAM is now 1024 KB so c4/c4cc and other 60 KB-pool apps work without running memelf first
+[2026-1.19.1-04x76]	Build #476 - ELF: default guest RAM is now 4096 KB (matching the value used to compile hello-lcdui), so no manual memelf setup is needed for c4/c4cc; hello-lcdui Close now exits the process with a clean RISC-V exit syscall
