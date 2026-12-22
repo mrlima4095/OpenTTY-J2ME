@@ -3,8 +3,6 @@ Copyright (C) 2026 - Mr. Lima
 
 ---
 
-Release 1.19.1 (build 2026-1.19.1-04x81)
-
 [ Shell ]
 
 - `pkg install` now installs packages sequentially, one at a time, on the same interpreter; removed the multi-select package list UI and the background-thread/yield install path that could freeze the device.
@@ -32,8 +30,3 @@ Release 1.19.1 (build 2026-1.19.1-04x81)
 - `hello-lcdui` was rebuilt for the RISC-V ABI; its Close command exits through a clean RISC-V `exit` syscall.
 - ELF processes are named after their executable basename by default, and catalog ELF apps call `opentty_setproc("name", ...)`, so `ps` and the task manager display `c4cc`, `c4`, `elflife`, `hello-lcdui`, etc. instead of a generic `elf` label.
 - `res/lib/opentty.h` socket wrappers now use the Linux RISC-V syscall numbers (`198`-`209`); rebuilt `nc2`, `nc-c`, `udp-echo` and `tcp-echo`, and wired `sethostname`/`gethostname` into syscall dispatch.
-
-[ Tests ]
-
-- `tests/run_all.sh` passes all six suites: Lua syntax, appstore DB (`check_sources.py`), ELF headers (`check_elves.py`), JVM ELF emulator (including the C socket echo apps), Lua runtime, and rock payloads.
-- Headless desktop-shim smoke checks `elflife` foreground/background, `dcalc`, `c4`, `c4cc` with `argc`/`argv`, and process names for the 14 catalog ELF apps.

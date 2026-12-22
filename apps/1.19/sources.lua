@@ -103,8 +103,6 @@ return {
         ["xterm"] = { remote = "sys/x11/xterm.lua", here = "/bin/xterm", description = "MIDlet Terminal" },
         ["x11"] = { remote = "sys/x11/main.lua", here = "/bin/x11", description = "X Server Client" },
         ["watch"] = { remote = "sys/watch.lua", here = "", description = "Watch a program" },
-        ["wc"] = { remote = "file/wc.lua", here = "/bin/wc", description = "Word, line and char count" },
-
-        --[""] = { remote = "", here = "", depends = {}, description = "" }
+        ["wc"] = { remote = "file/wc.lua", here = "/bin/wc", description = "Word, line and char count" }
     }
 }
