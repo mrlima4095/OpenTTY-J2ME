@@ -36,9 +36,14 @@ if arg[1] == "install" then
         end
         if pkg.riscv == true then
             if java.midlet.lite ~= false then
-                note(":: package " .. pkg_name .. " requires the full OpenTTY ARM build")
+                note(":: package " .. pkg_name .. " requires the OpenTTY RISC-V build")
                 return false
             end
+        end
+        if pkg.canvas == true then
+            if java.midlet.lite ~= false or graphics.canvas == nil then
+                note(":: package " .. pkg_name .. " requires the OpenTTY Graphics API build")
+            end 
         end
         if pkg.depends then
             for _, dep in ipairs(pkg.depends) do
@@ -121,7 +126,7 @@ elseif arg[1] == "download" then
 
         if pkg then
             local url = server .. "/apps/" .. db_version .. "/" .. pkg.remote
-            
+
             local ok, stream = pcall(socket.http.rget, url)
             if ok then
                 ok, err = pcall(io.copy, stream, arg[3])
@@ -166,7 +171,7 @@ elseif arg[1] == "switch" then
     end
 
     local url = server .. "/apps/" .. arg[2] .. "/sources.lua"
-    
+
     local ok, body = pcall(socket.http.get, url)
     if ok then
         ok, err = pcall(io.write, body, "/etc/sources")
@@ -178,7 +183,6 @@ elseif arg[1] == "switch" then
     else print(":: error switching package database: " .. tostring(stream)) end
 elseif arg[1] == "list" then
     if arg[2] == "riscv" then
-        local len = 0
         local riscv = {}
         for pkg_name, pkg in pairs(mirror) do
             if pkg.riscv then
@@ -186,7 +190,19 @@ elseif arg[1] == "list" then
             end
         end
 
-        print(":: available packages (" .. len .. "):")
+        print(":: available packages (" .. #riscv .. "):")
+        for pkg_name, pkg in pairs(riscv) do
+            print(pkg_name .. " - " .. pkg.description)
+        end
+    if arg[2] == "canvas" then
+        local canvas = {}
+        for pkg_name, pkg in pairs(mirror) do
+            if pkg.canvas then
+                canvas[pkg_name] = pkg
+            end
+        end
+
+        print(":: available packages (" .. #canvas .. "):")
         for pkg_name, pkg in pairs(riscv) do
             print(pkg_name .. " - " .. pkg.description)
         end
