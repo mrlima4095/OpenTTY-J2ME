@@ -1702,8 +1702,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         int kb = midlet.memory_size;
         midlet.print("elf: not enough memory allocated for this program (" + kb + " KB).\n"
             + "Increase the guest RAM and run it again, for example:\n"
-            + "  lua -e \"print(os.request(1, 'memory', 1024))\"\n"
-            + "then check with `memelf` (values are in KB, minimum 512).", stdout, id, scope);
+            + "  memelf 1024\n"
+            + "(values are in KB, minimum 512).", stdout, id, scope);
     }
     private int libcMalloc(int n) {
         if (n <= 0) { n = 8; }

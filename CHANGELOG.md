@@ -26,7 +26,7 @@ Release 1.19.1 (build 2026-1.19.1-04x80)
 - Added `opentty_getprop(key, buffer, size)`: keys without a leading `/` read MIDlet/JAD properties, while keys such as `/microedition.platform` read Java system properties.
 - ELFs that fail to load (for example, a missing shared library) no longer stay registered as running processes.
 - The instruction limit now ends the process with a timeout status and prints a message instead of stopping silently.
-- Default guest RAM is 4096 KB and `gp` is initialised from `__global_pointer$`, so gp-relative globals work and `c4`, `c4cc` and other 60 KB-pool apps run without a manual `memelf` setup.
+- Default guest RAM is 512 KB and `gp` is initialised from `__global_pointer$`, so gp-relative globals work out of the box; increase it with `memelf <kb>` when running larger programs such as `c4`, `c4cc` or `hello-lcdui`.
 - Fixed canonical PLT self-loops (`SHN_UNDEF` dynsymbols with a nonzero `st_value`), added deferred relocations and sibling shared-library discovery, and rebuilt `libinit.so` with `DT_NEEDED [libutil.so]`. Constructors/destructors now finish before process cleanup, so `elflife` terminates cleanly in both foreground and background (including on `kill`).
 - `c4cc` emits the current RISC-V syscall ABI in generated ELFs (`exit=93`, `read=63`, `write=64`, `close=57`, `open` via `openat` with `AT_FDCWD`) and accepts `int main(int argc, char **argv)` as well as `int main(void)`; `c4` accepts standard `argv[1]`. See `docs/ELF/README.md` for the c4cc argument-access subset.
 - `hello-lcdui` was rebuilt for the RISC-V ABI; its Close command exits through a clean RISC-V `exit` syscall.
