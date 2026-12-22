@@ -2109,8 +2109,10 @@ public class Lua {
         public String defCode = null;
         public Vector defLineOffsets = null;
         public int defLine = -1;
-        // | (Screen)
+        // | (Screen / event-thread and background Runnable roles)
         private Object root = null;
+        private Object aux = null;
+        private int gaugeValue = 0;
         private String handler = "";
         // | (su)
         private Form suPromptForm = null;
@@ -2121,6 +2123,7 @@ public class Lua {
         // Config.
         LuaFunction(Vector params, Vector bodyTokens, Hashtable closureScope) { this.params = params; this.bodyTokens = bodyTokens; this.closureScope = closureScope; }
         LuaFunction(String handler, Object root) { this.handler = handler; this.root = root; }
+        LuaFunction(String handler, Object root, Object aux, int gaugeValue) { this.handler = handler; this.root = root; this.aux = aux; this.gaugeValue = gaugeValue; }
         LuaFunction(Hashtable cmds) { this.cmds = cmds; }
         LuaFunction(Hashtable cmds, LuaFunction defaultFn) { this.cmds = cmds; this.defaultFn = defaultFn; }
         LuaFunction(LuaFunction root) { this.root = root; }
@@ -3508,7 +3511,7 @@ public class Lua {
                         else { value = Math.max(0, Math.min(value, 3)); }
 
                         // Gauge.setValue must run on the event thread.
-                        midlet.display.callSerially(new GaugeUpdate(target, value));
+                        midlet.display.callSerially(new LuaFunction("gauge", target, null, value));
                         break;
                     }
                 case GETGAUGE: return args.isEmpty() || !(args.elementAt(0) instanceof Gauge) ? gotbad(1, "GetGauge", "Gauge expected") : new Double(((Gauge) args.elementAt(0)).getValue());
@@ -4403,23 +4406,21 @@ public class Lua {
             catch (Throwable t) { try { item.setFont(Font.getDefaultFont()); } catch (Throwable ignored) { } }
         }
 
-        public void run() { if (root instanceof LuaFunction) { Vector arg = new Vector(); try { ((LuaFunction) root).call(arg); } catch (Throwable e) { if (!silent) { midlet.print(getTraceback(e), stdout, id, father); } } } }
-
-        // named (non-anonymous) background runner: the SDK preverifier and the
-        // on-device VM choke on the synthetic anon class that a trailing `&`
-        // used to compile into (Lua$LuaFunction$1 -> NoClassDefFoundError)
-        private class BGRunner implements Runnable {
-            private final String cmd;
-            private final String mark;
-            BGRunner(String cmd, String mark) { this.cmd = cmd; this.mark = mark; }
-            public void run() {
+        // Reuses LuaFunction as a named Runnable for event-thread updates and
+        // background shell commands, avoiding extra inner classes (which cost
+        // class headers and can upset the J2ME preverifier).
+        public void run() {
+            if (handler.equals("gauge")) { try { ((Gauge) root).setValue(gaugeValue); } catch (Exception e) { } }
+            else if (handler.equals("ticker")) { try { ((Displayable) root).setTicker((Ticker) aux); } catch (Exception e) { } }
+            else if (handler.equals("bg")) {
                 try {
                     Vector payload = new Vector();
-                    payload.addElement(cmd);
-                    if (mark.equals("builtin")) { payload.addElement(TRUE); }
+                    payload.addElement(root);
+                    if ("builtin".equals(aux)) { payload.addElement(TRUE); }
                     exec(payload);
                 } catch (Exception e) { }
             }
+            else if (root instanceof LuaFunction) { Vector arg = new Vector(); try { ((LuaFunction) root).call(arg); } catch (Throwable e) { if (!silent) { midlet.print(getTraceback(e), stdout, id, father); } } }
         }
 
         public Double exec(Vector args) throws Exception {
@@ -4447,7 +4448,7 @@ public class Lua {
                 if (amp != -1) {
                     final String bg = command.substring(0, amp).trim();
                     if (bg.length() > 0) {
-                        new Thread(new BGRunner(bg, builtin ? "builtin" : "")).start();
+                        new Thread(new LuaFunction("bg", bg, builtin ? "builtin" : "", 0)).start();
                     }
                     return new Double(0);
                 }
@@ -5079,16 +5080,6 @@ public class Lua {
         }
     }
 
-    // Gauge updates from a background thread (graphics.SetGauge in a java.run
-    // loop) are posted to the event thread through Display.callSerially. A named
-    // class instead of an anonymous one keeps the J2ME preverifier happy.
-    private class GaugeUpdate implements Runnable {
-        private final Gauge gauge;
-        private final int value;
-        GaugeUpdate(Gauge gauge, int value) { this.gauge = gauge; this.value = value; }
-        public void run() { try { gauge.setValue(value); } catch (Exception e) { } }
-    }
-
     // Displayable.setTicker is only legal on the event thread once the screen
     // is showing (strict CLDC/MIDP implementations throw IllegalStateException
     // otherwise, which used to leave the old ticker scrolling forever because
@@ -5097,14 +5088,7 @@ public class Lua {
     private void setTickerText(Displayable screen, String text) {
         Ticker ticker = text.length() == 0 ? null : new Ticker(text);
         try { screen.setTicker(ticker); }
-        catch (RuntimeException e) { midlet.display.callSerially(new TickerUpdate(screen, ticker)); }
-    }
-
-    private class TickerUpdate implements Runnable {
-        private final Displayable screen;
-        private final Ticker ticker;
-        TickerUpdate(Displayable screen, Ticker ticker) { this.screen = screen; this.ticker = ticker; }
-        public void run() { try { screen.setTicker(ticker); } catch (Exception e) { } }
+        catch (RuntimeException e) { midlet.display.callSerially(new LuaFunction("ticker", screen, ticker, 0)); }
     }
 
     // | Font spec parser ("monospace bold large", "default", "small"...), shared

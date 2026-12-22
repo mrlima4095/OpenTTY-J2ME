@@ -837,7 +837,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                     byte[] data = index.getBytes(); rs.setRecord(VFS_INDEX_RECORD, data, 0, data.length);
                     rs.closeRecordStore(); rs = null;
                     try { RecordStore.deleteRecordStore("OpenRMS-VFS"); } catch (Exception e) { }
-                } else { migrateLegacyVfs(); }
+                }
             }
             if (index != null && index.startsWith("VFS3\n")) { loadVfsIndex(index); }
             else { rs = RecordStore.openRecordStore("OpenRMS", true); index = new String(rs.getRecord(VFS_INDEX_RECORD)); loadVfsIndex(index); }
@@ -859,45 +859,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
         for (int i = 1; i < lines.length; i++) {
             int tab = lines[i].lastIndexOf('\t'), previous = tab < 0 ? -1 : lines[i].lastIndexOf('\t', tab - 1);
             if (previous > 0) { try { vfsFiles.put(lines[i].substring(0, previous), lines[i].substring(previous + 1, tab) + "\t" + Integer.parseInt(lines[i].substring(tab + 1))); int store = Integer.parseInt(lines[i].substring(previous + 1, tab).substring(VFS_STORE_PREFIX.length())); if (store > vfsWriteStore) { vfsWriteStore = store; } } catch (Exception e) { } }
-        }
-    }
-    private void migrateLegacyVfs() throws Exception {
-        RecordStore rs = null;
-        try {
-            rs = RecordStore.openRecordStore("OpenRMS", false);
-            int oldCount = rs.getNumRecords();
-        String[] dirs = { "/bin/", "/lib/", "/etc/", "/root/", "/boot/" };
-        int[] records = { 3, 4, 5, 6, 7 };
-            for (int i = 0; i < dirs.length; i++) { migrateLegacyVfsPage(rs, dirs[i], records[i]); }
-            String cfg = legacyVfsFile(rs, "/etc/vfs.conf", 5);
-        if (cfg != null) {
-            String[] mounts = split(cfg, '\n');
-                for (int i = 0; i < mounts.length; i++) { String dir = mounts[i].trim(); if (dir.length() > 0) { if (!dir.endsWith("/")) { dir += "/"; } migrateLegacyVfsPage(rs, dir, vfsDirIndex(dir)); } }
-            }
-        } catch (RecordStoreNotFoundException e) { }
-        finally { try { if (rs != null) { rs.closeRecordStore(); } } catch (Exception e) { } }
-    }
-    private String legacyVfsFile(RecordStore rs, String path, int record) throws Exception {
-        if (record < 3 || record > rs.getNumRecords()) { return null; }
-        String page = new String(rs.getRecord(record));
-        int start = page.indexOf("[\1BEGIN:" + path.substring(path.lastIndexOf('/') + 1) + "\1]");
-        if (start < 0) { return null; }
-        int dataStart = page.indexOf('\n', start), dataEnd = page.indexOf("[\1END\1]", start);
-        if (dataStart < 0 || dataEnd < 0) { return null; }
-        String body = page.substring(dataStart + 1, dataEnd).trim();
-        return body.startsWith("[B64]") ? new String(decodeBase64(body.substring(5))) : body;
-    }
-    private void migrateLegacyVfsPage(RecordStore rs, String dir, int record) throws Exception {
-        if (record < 3 || record > rs.getNumRecords()) { return; }
-        String page = new String(rs.getRecord(record)); int at = 0;
-        while ((at = page.indexOf("[\1BEGIN:", at)) >= 0) {
-            int nameEnd = page.indexOf("\1]", at); if (nameEnd < 0) { break; }
-            int dataStart = page.indexOf('\n', nameEnd), dataEnd = page.indexOf("[\1END\1]", nameEnd);
-            if (dataStart < 0 || dataEnd < 0) { break; }
-            String name = page.substring(at + 8, nameEnd), body = page.substring(dataStart + 1, dataEnd).trim();
-            byte[] data = body.startsWith("[B64]") ? decodeBase64(body.substring(5)) : body.getBytes();
-            if (data != null) { addVfsFile(dir + name, data); }
-            at = dataEnd + 8;
         }
     }
     private void prepareVfsStore(RecordStore rs) throws Exception { if (rs.getNumRecords() == 0) { byte[] marker = VFS_PROTECTED_RECORD.getBytes(); rs.addRecord(marker, 0, marker.length); } }
@@ -1149,41 +1110,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
         String base = chroot.endsWith("/") ? chroot : chroot + "/";
         if (path.equals("/")) { return base; }
         return base + path.substring(1);
-    }
-    // | (Archive Structures)
-    public int addFile(String filename, String content, String archive, int index) { return addFile(filename, content.getBytes(), archive, index); }
-    public int addFile(String filename, byte[] data, String archive, int index) { return writeRMS("OpenRMS", (delFile(filename, archive) + ("[\1BEGIN:" + filename + "\1]\n" + (isPureText(data) ? new String(data) : "[B64]" + encodeBase64(data)) + "\n[\1END\1]\n")).getBytes(), index); }
-
-    public String delFile(String filename, String content) {
-        String startTag = "[\1BEGIN:" + filename + "\1]";
-        int start = content.indexOf(startTag);
-        if (start == -1) { return content; }
-        
-        int end = content.indexOf("[\1END\1]", start);
-        if (end == -1) { return content; }
-        
-        end += "[\1END\1]".length();
-        
-        if (end < content.length() && content.charAt(end) == '\n') { end++; }
-        
-        return content.substring(0, start) + content.substring(end);
-    }
-    public byte[] read(String filename, String archive) {
-        String startTag = "[\1BEGIN:" + filename + "\1]";
-        int start = archive.indexOf(startTag);
-        if (start == -1) { return null; }
-        
-        int headerEnd = archive.indexOf('\n', start);
-        if (headerEnd == -1) { return null; }
-        headerEnd++; 
-        
-        int endTag = archive.indexOf("[\1END\1]", headerEnd);
-        if (endTag == -1) { return null; }
-        
-        String content = archive.substring(headerEnd, endTag).trim();
-        
-        if (content.startsWith("[B64]")) { return decodeBase64(content.substring(5)); } 
-        else { return content.getBytes(); }
     }
     // | (Base64)
     public String encodeBase64(byte[] data) {
