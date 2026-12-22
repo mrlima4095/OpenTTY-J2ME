@@ -9,9 +9,11 @@
  */
 int printf(const char *fmt, ...);
 extern int init_result(void);
+int opentty_setproc(const char *key, ...);
 
 int main(void)
 {
+    opentty_setproc("name", "elflife");
     printf("elflife: result=%d\n", init_result());
     return 0;
 }

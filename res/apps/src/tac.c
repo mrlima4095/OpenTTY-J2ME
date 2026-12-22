@@ -15,11 +15,13 @@ int write(int fd, const void *buf, unsigned int count);
 int open(const char *path, int flags, int mode);
 int close(int fd);
 void exit(int status);
+int opentty_setproc(const char *key, ...);
 
 #define BUFSZ 4096
 
 int main(int argc, char **argv)
 {
+    opentty_setproc("name", "tac");
     int fd, cap = BUFSZ, len = 0, n, i, nl, lin;
     char *buf, *starts;
     int *lens;

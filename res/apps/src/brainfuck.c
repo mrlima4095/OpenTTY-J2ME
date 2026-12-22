@@ -23,6 +23,7 @@ void *memset(void *s, int c, unsigned int n);
 int open(const char *path, int flags, int mode);
 int read(int fd, void *buf, int count);
 int close(int fd);
+int opentty_setproc(const char *key, ...);
 
 #define O_RDONLY   0
 #define CELLS      30000      /* tape */
@@ -57,6 +58,7 @@ static char *read_all(const char *path, int *len)
 
 int main(int argc, char **argv)
 {
+    opentty_setproc("name", "brainfuck");
     char *prog;
     unsigned char *cells;
     int *match;      /* tabela de pares '[' <-> ']' (=-1 sem par) */

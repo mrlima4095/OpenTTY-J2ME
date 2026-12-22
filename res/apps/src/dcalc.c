@@ -15,9 +15,11 @@ extern int mul(int a, int b);
 extern int pw2(int n);
 extern int sum5(int a, int b, int c, int d, int e);
 extern unsigned int rotl(unsigned int v, int n);
+int opentty_setproc(const char *key, ...);
 
 int main(int argc, char **argv)
 {
+    opentty_setproc("name", "dcalc");
     int s = (argc > 2) ? 1 : 0;
 
     printf("add(12,34)=%d sub(100,7)=%d mul(6,7)=%d pw2(10)=%d\n",

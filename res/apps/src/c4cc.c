@@ -12,6 +12,7 @@
 int open(const char *p, int f, int m); int read(int f, void *b, int n);
 int write(int f, const void *b, int n); int close(int f); void *malloc(int n);
 int printf(const char *f, ...);
+int opentty_setproc(const char *key, ...);
 
 #define BASE 0x10000
 #define MAXSRC 32768
@@ -342,6 +343,7 @@ void mainparams()
 
 int main(int argc,char **argv)
 { int used=0,i,text,addr,fd; char hdr[256],word[4],out[256];
+ opentty_setproc("name", "c4cc");
  if(argc<2||argc>3){printf("usage: c4cc source.c [output]\n");return 1;} src=malloc(MAXSRC);dst=malloc(MAXSRC);data=malloc(MAXDATA);code=malloc(MAXCODE*4);apatch=malloc(MAXPATCH*4);atarget=malloc(MAXPATCH*4);if(!src||!dst||!data||!code||!apatch||!atarget){printf("c4cc: out of memory\n");return 1;}
  line=1;if(!sourcefile(argv[1],0,&used))return 1;src[used]=0;if(!preprocess())return 1;src=dst;p=src;line=1;next();
  if(!(tok==Id&&named("int"))){error("expected int main definition");}else next(); if(!(tok==Id&&named("main"))){error("expected main");}else next();mainparams();addi(2,2,-512);addi(8,2,512);if(ns>1){addi(5,8,0);addi(6,5,4);store(6,8,soff[1],0);}block();if(tok!=Eof)error("only one main definition is supported"); if(failed)return 1;

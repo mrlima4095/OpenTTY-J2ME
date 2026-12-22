@@ -14,6 +14,7 @@ int write(int fd, const void *buf, unsigned int count);
 int open(const char *path, int flags, int mode);
 int close(int fd);
 void exit(int status);
+int opentty_setproc(const char *key, ...);
 
 static int rotbyte(int c)
 {
@@ -24,6 +25,7 @@ static int rotbyte(int c)
 
 int main(int argc, char **argv)
 {
+    opentty_setproc("name", "rot13");
     int fd, n, i;
     char buf[4096];
 

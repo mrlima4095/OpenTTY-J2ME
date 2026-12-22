@@ -23,6 +23,7 @@ void free(void *p);
 int memset(void *dst, int c, int n);
 int memcmp(const void *a, const void *b, int n);
 void exit(int status);
+int opentty_setproc(const char *key, ...);
 
 char *p, *lp, // current position in source code
      *data;   // data/bss pointer
@@ -343,6 +344,7 @@ void stmt()
 
 int main(int argc, char **argv)
 {
+  opentty_setproc("name", "c4");
   int fd, bt, ty, poolsz, *idmain;
   int *pc, *sp, *bp, a, cycle; // vm registers
   int i, *t; // temps

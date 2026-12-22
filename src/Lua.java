@@ -4886,7 +4886,11 @@ public class Lua {
                     Hashtable elfScope = midlet.cloneScope(scope);
                     elfScope.put("USER", midlet.getUser(owner));
                     elfScope.put("_UID", String.valueOf(owner));
-                    Process process = new Process(midlet, "elf", midlet.joinpath(program, scope), midlet.getUser(owner), owner, pid, out, arg, elfScope);
+                    String elfName = program;
+                    int elfSlash = elfName.lastIndexOf('/');
+                    if (elfSlash >= 0) { elfName = elfName.substring(elfSlash + 1); }
+                    if (elfName.length() == 0) { elfName = "elf"; }
+                    Process process = new Process(midlet, elfName, midlet.joinpath(program, scope), midlet.getUser(owner), owner, pid, out, arg, elfScope);
                     process.parentPid = PID;
                     midlet.sys.put(pid, process);
                     

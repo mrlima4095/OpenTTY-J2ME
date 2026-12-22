@@ -10,9 +10,11 @@
 int printf(const char *fmt, ...);
 int atoi(const char *s);
 void exit(int status);
+int opentty_setproc(const char *key, ...);
 
 int main(int argc, char **argv)
 {
+    opentty_setproc("name", "seq");
     long first = 1, incr = 1, last, v, guard = 0;
 
     if (argc < 2 || argc > 4) { printf("Usage: seq [FIRST [INCR]] LAST\n"); exit(1); }

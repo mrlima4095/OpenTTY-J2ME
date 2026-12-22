@@ -12,6 +12,7 @@ int printf(const char *fmt, ...);
 int atoi(const char *s);
 void exit(int status);
 long time(long *t);
+int opentty_setproc(const char *key, ...);
 
 static const char *months[12] = {
     "January", "February", "March", "April", "May", "June",
@@ -72,6 +73,7 @@ static void show(int m, int y)
 
 int main(int argc, char **argv)
 {
+    opentty_setproc("name", "cal");
     int m, y;
 
     if (argc == 1) {

@@ -13,6 +13,7 @@
  */
 int printf(const char *fmt, ...);
 int strlen(const char *s);
+int opentty_setproc(const char *key, ...);
 
 #define WIDTH 39
 #define ONE_LINE 0
@@ -26,6 +27,7 @@ void multiLine(int, char**, int);
 int findWidth(int, char**);
 
 int main (int argc, char **argv) {
+  opentty_setproc("name", "cowsay");
   int flag;
   int size = findWidth(argc, argv);
   int print = 0;

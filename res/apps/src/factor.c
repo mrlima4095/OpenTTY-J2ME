@@ -8,9 +8,11 @@
 int printf(const char *fmt, ...);
 int atoi(const char *s);
 void exit(int status);
+int opentty_setproc(const char *key, ...);
 
 int main(int argc, char **argv)
 {
+    opentty_setproc("name", "factor");
     int n, p, first = 1;
 
     if (argc < 2) { printf("Usage: factor N\n"); exit(1); }

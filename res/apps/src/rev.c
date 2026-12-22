@@ -14,6 +14,7 @@ int write(int fd, const void *buf, unsigned int count);
 int open(const char *path, int flags, int mode);
 int close(int fd);
 void exit(int status);
+int opentty_setproc(const char *key, ...);
 
 #define BUFSZ 4096
 
@@ -47,6 +48,7 @@ static void printrev(const char *b, int start, int end)
 
 int main(int argc, char **argv)
 {
+    opentty_setproc("name", "rev");
     int len, i, start;
     char *buf;
 
