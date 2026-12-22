@@ -1,12 +1,13 @@
 #!/bin/sh
-# build.sh — compila o OpenTTY (jar/jad) com o SDKCLI.
+# build.sh - builds the OpenTTY MIDlet jar/jad with sdkcli.jar.
 #
-# Uso:
-#   ./build.sh                 git pull --ff-only + compila como está local
-#   ./build.sh --local         NÃO faz git pull; usa o que está no disco
-#   ./build.sh --lite          compila com o STUB lite do emulador (jar menor)
-#                               e restaura o emulador completo ao final
-#   ~/build.sh --local --lite  combina os dois
+# Usage:
+#   ./build.sh                 git pull --ff-only + build as-is
+#   ./build.sh --local         do not git pull; use the working tree
+#   ./build.sh --lite          build the lite jar (no RISC-V emulator,
+#                               no LuaCanvas / graphics.canvas) and restore
+#                               the full sources afterwards
+#   ./build.sh --local --lite  combine both
 
 set -e
 
@@ -19,50 +20,71 @@ for arg in "$@"; do
     case "$arg" in
         --lite)  LITE=1 ;;
         --local) LOCAL=1 ;;
-        *) echo "build.sh: flag desconhecida '$arg' (use --lite ou --local)" >&2; exit 2 ;;
+        *) echo "build.sh: unknown flag '$arg' (use --lite or --local)" >&2; exit 2 ;;
     esac
 done
 
 [ "$LOCAL" -eq 1 ] || { echo "=> git pull --ff-only"; git pull --ff-only; }
 
-# Marker do stub lite: "ELF Lite" so existe no res/archive/elf/Lite.java.
+# The "ELF Lite" marker exists only in res/archive/elf/Lite.java.
 if grep -q "ELF Lite" "$ROOT/src/ELF.java"; then
     WAS_LITE=1
 else
     WAS_LITE=0
 fi
 
-# Garante o modo desejado para a build (swap_lite alterna o estado).
+# Ensure the requested source layout (swap_lite.sh toggles ELF.java and ELF_LITE).
 if [ "$LITE" -eq 1 ] && [ "$WAS_LITE" -eq 0 ]; then
-    echo "=> ativando stub lite do emulador"
+    echo "=> activating lite ELF stub"
     "$ROOT/res/swap_lite.sh"
 fi
 if [ "$LITE" -eq 0 ] && [ "$WAS_LITE" -eq 1 ]; then
-    echo "=> restaurando emulador completo (estava em lite)"
+    echo "=> restoring full RISC-V emulator (was in lite mode)"
     "$ROOT/res/swap_lite.sh"
 fi
 
-# O SDKCLI compila/preverifica dentro de build/, mas nunca limpa:
-# resta classes stale (ex.: ELF$1 do emulador full) e elas vazam
-# para jars lite. Limpa sempre antes de compilar.
-rm -rf "$ROOT/build/compiled" "$ROOT/build/preverified"
-
-java -jar "$ROOT/sdkcli.jar" "$ROOT/" OpenTTY.jar OpenTTY.jad
-
-# Sanidade: o jar nao pode conter a classe anonima do emulador full no modo lite.
 if [ "$LITE" -eq 1 ]; then
-    if unzip -l "$ROOT/dist/OpenTTY.jar" | grep -q 'ELF\$1.class'; then
-        echo "build.sh: ERRO - ELF\$1.class vazou para o jar lite" >&2
+    # Build from a temporary root so src/ stays canonical: LuaCanvas.java is
+    # removed and the canvas API is stripped from the work copy of Lua.java.
+    LITE_ROOT="$ROOT/build/lite-root"
+    rm -rf "$LITE_ROOT"
+    mkdir -p "$LITE_ROOT/src" "$LITE_ROOT/nbproject"
+    cp -R "$ROOT/src/." "$LITE_ROOT/src/"
+    cp -f "$ROOT/nbproject/project.properties" "$LITE_ROOT/nbproject/"
+    python3 "$ROOT/res/patch_lite.py" "$LITE_ROOT/src"
+    java -jar "$ROOT/sdkcli.jar" "$LITE_ROOT" OpenTTY.jar OpenTTY.jad
+else
+    # sdkcli compiles/preverifies inside build/ but never cleans it: stale
+    # classes (e.g. ELF$1 from the full emulator) would leak into lite jars.
+    rm -rf "$ROOT/build/compiled" "$ROOT/build/preverified"
+    java -jar "$ROOT/sdkcli.jar" "$ROOT/" OpenTTY.jar OpenTTY.jad
+fi
+
+# Sanity checks for the lite jar: neither the full emulator nor LuaCanvas
+# may leak into it.
+if [ "$LITE" -eq 1 ]; then
+    if unzip -l "$LITE_ROOT/dist/OpenTTY.jar" | grep -q 'ELF\$1.class'; then
+        echo "build.sh: ERROR - ELF\$1.class leaked into the lite jar" >&2
+        exit 2
+    fi
+    if unzip -l "$LITE_ROOT/dist/OpenTTY.jar" | grep -q 'LuaCanvas'; then
+        echo "build.sh: ERROR - LuaCanvas class leaked into the lite jar" >&2
         exit 2
     fi
 fi
 
-mv "$ROOT"/dist/OpenTTY.* /var/www/opentty/dist
-echo "=> dist copiado para /var/www/opentty/dist"
+if [ "$LITE" -eq 1 ]; then
+    mv "$LITE_ROOT"/dist/OpenTTY.* /var/www/opentty/dist
+else
+    mv "$ROOT"/dist/OpenTTY.* /var/www/opentty/dist
+fi
+echo "=> dist copied to /var/www/opentty/dist"
 
-# Nunca deixa a arvore em modo lite sem pedido explicito futuro.
+# Never leave the tree in lite mode without an explicit future request.
 if [ "$LITE" -eq 1 ] && [ "$WAS_LITE" -eq 0 ]; then
     cd "$ROOT"
-    echo "=> restaurando emulador completo"
+    echo "=> restoring full RISC-V emulator"
     "$ROOT/res/swap_lite.sh"
 fi
+
+if [ "$LITE" -eq 1 ]; then rm -rf "$LITE_ROOT"; fi

@@ -27,6 +27,7 @@ public class OpenTTY {
     public void print(String message, Object stdout, int id, Hashtable scope) { }
     public void print(String message, Object stdout) { }
     public InputStream getInputStream(String filename, Hashtable scope) throws Exception { return null; }
+    public String read(String filename, Hashtable scope) { return ""; }
     public int write(String filename, String data, int id, Hashtable scope) { return 0; }
     public int write(String filename, byte[] data, int id, Hashtable scope) { return 0; }
     public int deleteFile(String filename, int id, Hashtable scope) { return 0; }

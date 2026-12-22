@@ -66,7 +66,7 @@ public class LuaCanvas extends Canvas implements CommandListener {
         this.foreground = foreground & 0xFFFFFF;
         this.color = this.foreground;
         this.fontSpec = fontSpec == null ? "medium" : fontSpec;
-        this.font = parseFont(this.fontSpec);
+        this.font = Lua.parseFont(this.fontSpec);
         setCommandListener(this);
         ensureBuffer();
     }
@@ -575,54 +575,6 @@ public class LuaCanvas extends Canvas implements CommandListener {
         if ((anchor & (Graphics.LEFT | Graphics.RIGHT | Graphics.HCENTER)) == 0) { anchor |= Graphics.LEFT; }
         if ((anchor & (Graphics.TOP | Graphics.BOTTOM | Graphics.VCENTER | Graphics.BASELINE)) == 0) { anchor |= Graphics.TOP; }
         return anchor;
-    }
-    // | (Font spec parser: "monospace bold large", "default", "small"...)
-    public static Font parseFont(String spec) {
-        if (spec == null || spec.length() == 0 || spec.equalsIgnoreCase("default")) { return Font.getDefaultFont(); }
-        int face = Font.FACE_SYSTEM, style = Font.STYLE_PLAIN, size = Font.SIZE_MEDIUM;
-        String[] tokens = splitSpaces(spec.toLowerCase());
-        for (int i = 0; i < tokens.length; i++) {
-            String token = tokens[i];
-            if (token.equals("system")) { face = Font.FACE_SYSTEM; }
-            else if (token.equals("mono") || token.equals("monospace")) { face = Font.FACE_MONOSPACE; }
-            else if (token.equals("proportional") || token.equals("prop")) { face = Font.FACE_PROPORTIONAL; }
-            else if (token.equals("bold")) { style |= Font.STYLE_BOLD; }
-            else if (token.equals("italic")) { style |= Font.STYLE_ITALIC; }
-            else if (token.equals("ul") || token.equals("underline") || token.equals("underlined")) { style |= Font.STYLE_UNDERLINED; }
-            else if (token.equals("small")) { size = Font.SIZE_SMALL; }
-            else if (token.equals("medium") || token.equals("normal")) { size = Font.SIZE_MEDIUM; }
-            else if (token.equals("large") || token.equals("big")) { size = Font.SIZE_LARGE; }
-        }
-        Font value = safeFont(face, style, size);
-        return value == null ? Font.getDefaultFont() : value;
-    }
-    // | (Font.getFont() throws IllegalArgumentException on devices that have no
-    // | font for the requested combination (monospace medium is a common gap on
-    // | Series 40 and Sagem phones). Degrade instead of crashing: drop the face,
-    // | then the style, then the size, and finally fall back to the default.)
-    public static Font safeFont(int face, int style, int size) {
-        Font value = tryFont(face, style, size);
-        if (value == null && face != Font.FACE_SYSTEM) { value = tryFont(Font.FACE_SYSTEM, style, size); }
-        if (value == null && style != Font.STYLE_PLAIN) { value = tryFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, size); }
-        if (value == null && size != Font.SIZE_MEDIUM) { value = tryFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_MEDIUM); }
-        return value;
-    }
-    private static Font tryFont(int face, int style, int size) {
-        try { return Font.getFont(face, style, size); }
-        catch (Throwable t) { return null; }
-    }
-    private static String[] splitSpaces(String text) {
-        Vector parts = new Vector();
-        int start = -1;
-        for (int i = 0; i < text.length(); i++) {
-            char ch = text.charAt(i);
-            if (ch == ' ' || ch == '\t' || ch == ',') { if (start >= 0) { parts.addElement(text.substring(start, i)); start = -1; } }
-            else if (start < 0) { start = i; }
-        }
-        if (start >= 0) { parts.addElement(text.substring(start)); }
-        String[] result = new String[parts.size()];
-        for (int i = 0; i < parts.size(); i++) { result[i] = (String) parts.elementAt(i); }
-        return result;
     }
     // | (Named colors shared with `graphics.canvas.colors`; see Lua.namedColors)
     public static int namedColor(String name) {

@@ -59,6 +59,9 @@ public class ELF {
     /* Kept for Process task-manager compatibility with the full emulator. */
     public void kill() { }
 
+    /* Called by Lua.exec when load() rejects an ELF file. */
+    public void fail(int status) { }
+
     private int readIntLE(byte[] data, int offset) { if (offset + 3 >= data.length || offset < 0) { return 0; } return ((data[offset] & 0xFF) | ((data[offset + 1] & 0xFF) << 8) | ((data[offset + 2] & 0xFF) << 16) | ((data[offset + 3] & 0xFF) << 24)); }
     private short readShortLE(byte[] data, int offset) { if (offset + 1 >= data.length || offset < 0) { return 0; } return (short)((data[offset] & 0xFF) | ((data[offset + 1] & 0xFF) << 8)); }
 }

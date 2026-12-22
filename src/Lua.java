@@ -3964,7 +3964,7 @@ public class Lua {
                     int face = ((Double) spec).intValue();
                     int style = args.size() > 2 && args.elementAt(2) instanceof Double ? ((Double) args.elementAt(2)).intValue() : Font.STYLE_PLAIN;
                     int size = args.size() > 3 && args.elementAt(3) instanceof Double ? ((Double) args.elementAt(3)).intValue() : Font.SIZE_MEDIUM;
-                    Font value = LuaCanvas.safeFont(face, style, size);
+                    Font value = Lua.safeFont(face, style, size);
                     canvas.setFontValue(value == null ? Font.getDefaultFont() : value, "custom");
                 }
                 else { return gotbad(2, where, "font spec string or face number expected, got " + type(spec)); }
@@ -4175,7 +4175,7 @@ public class Lua {
 
             String text = value == null || value == LUA_NIL ? null : toLuaString(value);
             if (name.equals("title")) { canvas.setTitle(text == null ? "" : text); }
-            else if (name.equals("font")) { canvas.setFontValue(LuaCanvas.parseFont(text), text); }
+            else if (name.equals("font")) { canvas.setFontValue(Lua.parseFont(text), text); }
             else if (name.equals("background")) { canvas.setBackgroundValue(canvasColor(value, "graphics.canvas.background")); }
             else if (name.equals("foreground")) { canvas.setForegroundValue(canvasColor(value, "graphics.canvas.foreground")); }
             else if (name.equals("color")) { canvas.setColorValue(canvasColor(value, "graphics.canvas.color")); }
@@ -4392,14 +4392,14 @@ public class Lua {
         public int getNumber(String s, int fallback) { try { return Integer.valueOf(s); } catch (Exception e) { return fallback; } } 
     
         private String getFieldValue(Hashtable table, String key, String fallback) { Object val = table.get(key); return val != null ? toLuaString(val) : fallback; }
-        // | (One parser for every font spec: LuaCanvas.parseFont also degrades
+        // | (One parser for every font spec: Lua.parseFont also degrades
         // | gracefully when the device has no font for the combination.)
-        private Font genFont(String params) { return LuaCanvas.parseFont(params); }
+        private Font genFont(String params) { return Lua.parseFont(params); }
         // | (A device can reject a font combination on StringItem.setFont() the
         // | same way Graphics.setFont() does: fall back to the default font.)
         private void setItemFont(StringItem item, String spec) {
             if (item == null) { return; }
-            try { item.setFont(LuaCanvas.parseFont(spec)); }
+            try { item.setFont(Lua.parseFont(spec)); }
             catch (Throwable t) { try { item.setFont(Font.getDefaultFont()); } catch (Throwable ignored) { } }
         }
 
@@ -5105,6 +5105,57 @@ public class Lua {
         private final Ticker ticker;
         TickerUpdate(Displayable screen, Ticker ticker) { this.screen = screen; this.ticker = ticker; }
         public void run() { try { screen.setTicker(ticker); } catch (Exception e) { } }
+    }
+
+    // | Font spec parser ("monospace bold large", "default", "small"...), shared
+    // | by LCDUI StringItem fonts and graphics.canvas. Kept here so lite builds
+    // | can compile without the canvas implementation.
+    public static Font parseFont(String spec) {
+        if (spec == null || spec.length() == 0 || spec.equalsIgnoreCase("default")) { return Font.getDefaultFont(); }
+        int face = Font.FACE_SYSTEM, style = Font.STYLE_PLAIN, size = Font.SIZE_MEDIUM;
+        String[] tokens = splitSpaces(spec.toLowerCase());
+        for (int i = 0; i < tokens.length; i++) {
+            String token = tokens[i];
+            if (token.equals("system")) { face = Font.FACE_SYSTEM; }
+            else if (token.equals("mono") || token.equals("monospace")) { face = Font.FACE_MONOSPACE; }
+            else if (token.equals("proportional") || token.equals("prop")) { face = Font.FACE_PROPORTIONAL; }
+            else if (token.equals("bold")) { style |= Font.STYLE_BOLD; }
+            else if (token.equals("italic")) { style |= Font.STYLE_ITALIC; }
+            else if (token.equals("ul") || token.equals("underline") || token.equals("underlined")) { style |= Font.STYLE_UNDERLINED; }
+            else if (token.equals("small")) { size = Font.SIZE_SMALL; }
+            else if (token.equals("medium") || token.equals("normal")) { size = Font.SIZE_MEDIUM; }
+            else if (token.equals("large") || token.equals("big")) { size = Font.SIZE_LARGE; }
+        }
+        Font value = safeFont(face, style, size);
+        return value == null ? Font.getDefaultFont() : value;
+    }
+    // | Font.getFont() throws IllegalArgumentException on devices that have no
+    // | font for the requested combination (monospace medium is a common gap on
+    // | Series 40 and Sagem phones). Degrade instead of crashing: drop the face,
+    // | then the style, then the size, and finally fall back to the default.
+    public static Font safeFont(int face, int style, int size) {
+        Font value = tryFont(face, style, size);
+        if (value == null && face != Font.FACE_SYSTEM) { value = tryFont(Font.FACE_SYSTEM, style, size); }
+        if (value == null && style != Font.STYLE_PLAIN) { value = tryFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, size); }
+        if (value == null && size != Font.SIZE_MEDIUM) { value = tryFont(Font.FACE_SYSTEM, Font.STYLE_PLAIN, Font.SIZE_MEDIUM); }
+        return value;
+    }
+    private static Font tryFont(int face, int style, int size) {
+        try { return Font.getFont(face, style, size); }
+        catch (Throwable t) { return null; }
+    }
+    private static String[] splitSpaces(String text) {
+        Vector parts = new Vector();
+        int start = -1;
+        for (int i = 0; i < text.length(); i++) {
+            char ch = text.charAt(i);
+            if (ch == ' ' || ch == '\t' || ch == ',') { if (start >= 0) { parts.addElement(text.substring(start, i)); start = -1; } }
+            else if (start < 0) { start = i; }
+        }
+        if (start >= 0) { parts.addElement(text.substring(start)); }
+        String[] result = new String[parts.size()];
+        for (int i = 0; i < parts.size(); i++) { result[i] = (String) parts.elementAt(i); }
+        return result;
     }
 }
 // |
