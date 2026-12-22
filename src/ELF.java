@@ -4790,37 +4790,20 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     
     private void handleSchedYield() { registers[REG_A0] = 0; }
     
-    private String unameEnv(String key, String fallback) {
-        Object value = midlet.attributes == null ? null : midlet.attributes.get(key);
-        if (value == null && scope != null) { value = scope.get(key); }
-        String text = value == null ? "" : String.valueOf(value).trim();
-        return text.length() > 0 ? text : fallback;
-    }
-    private String unameSystemProperty(String key, String fallback) {
-        try {
-            String text = System.getProperty(key);
-            if (text != null && text.trim().length() > 0) { return text.trim(); }
-        } catch (Exception e) { }
-        return fallback;
-    }
     private void handleUname() {
         int buf = registers[REG_A0];
         
-        if (buf <= 0 || buf + 65 * 6 > memory.length) {
+        if (buf == 0 || buf + 65 * 5 > memory.length) {
             registers[REG_A0] = -14; // EFAULT
             return;
         }
 
-        // Mirror the Lua /bin/uname values: -s J2ME, -n /etc/hostname,
-        // -r VERSION, -v build, -m PROFILE, -p CONFIG.
-        String appVersion = midlet.getAppProperty("MIDlet-Version");
-        if (appVersion == null || appVersion.trim().length() == 0) { appVersion = midlet.build; }
-        String sysname = "J2ME";
-        String nodename = midlet.hostName(scope);
-        String release = unameEnv("VERSION", appVersion.trim());
-        String version = midlet.build;
-        String machine = unameEnv("PROFILE", unameSystemProperty("microedition.profiles", "MIDP-2.0"));
-        String domainname = unameEnv("CONFIG", unameSystemProperty("microedition.configuration", "CLDC-1.0"));
+        String sysname = "Linux";
+        String nodename = "opentty";
+        String release = "3.2.0";
+        String version = "#1 " + midlet.build;
+        String machine = "riscv32";
+        String domainname = "";
         
         writeString(memory, buf, sysname, 65);
         writeString(memory, buf + 65, nodename, 65);
