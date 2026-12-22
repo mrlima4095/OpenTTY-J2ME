@@ -14,6 +14,7 @@ local function monitor()
     graphics.append(screen, info)
     graphics.addCommand(screen, back)
     graphics.addCommand(screen, refresh)
+    graphics.addCommand(screen, switch)
     graphics.handler(screen, handler)
 
     update_info(info)
