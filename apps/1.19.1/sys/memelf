@@ -17,7 +17,7 @@ if arg[1] then
         os.exit(2)
     end
     local res = os.request(1, "memory", kb)
-    if type(res) == "number" and res >= 512 then
+    if type(res) == "number" and res >= 256 then
         show(res)
     else
         print("memelf: failed to set memory (" .. tostring(res) .. ")")
