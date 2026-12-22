@@ -555,6 +555,12 @@ declared `char` loads and stores one byte; pointer dereference is a 32-bit
 word access. There are no globals, arrays, structs, casts, `for`, functions,
 or comma declarations.
 
+`main` may declare up to two parameters, `int main(int argc, char **argv)`
+(names `argc` and `argv` in either order): `argc` reads the argument count and
+`argv` points to the argument pointer array. Pointer arithmetic is byte-based,
+so the second argument is `*(argv + 4)`, not `argv[1]` (subscripting is not part
+of the c4cc subset). `c4` supports the usual `argv[1]` syntax.
+
 Quoted includes are supported as bounded textual source fragments:
 
 ```c

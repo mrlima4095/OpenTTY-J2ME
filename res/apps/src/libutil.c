@@ -1,9 +1,8 @@
-/* libutil.c - Biblioteca compartilhada (ET_DYN/.so) com funcoes puras.
+/* libutil.c - Shared library (ET_DYN/.so) with pure helper functions.
  *
- * Serve de contraparte para dcalc.c: o app linka contra ela com
- * DT_NEEDED + PLT/GOT e o emulador resolve os simbolos em runtime
- * (imports dinamicos reais).
- * Compilar:
+ * Counterpart to dcalc.c: the app links against it with DT_NEEDED + PLT/GOT
+ * and the emulator resolves the symbols at runtime (real dynamic imports).
+ * Build:
  *   ./build-elf.sh res/apps/src/libutil.c -shared -o res/apps/dist/libutil.so
  */
 int add(int a, int b) { return a + b; }

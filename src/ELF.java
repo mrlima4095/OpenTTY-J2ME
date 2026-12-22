@@ -44,7 +44,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     private int heapStart, heapEnd;
 
     // Dynamic linking structures
-    private Hashtable dynamicSymbols, neededLibraries, globalSymbols;
+    private Hashtable dynamicSymbols, neededLibraries, globalSymbols, pendingLibraryRelocations;
     private Vector sharedObjectMappings;
     private Vector loadedLibraries, memoryMappings, dynSymNames;
     private Hashtable copyRelocs, libSymSizes; 
@@ -228,6 +228,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         this.globalSymbols = new Hashtable();
         this.sharedObjectMappings = new Vector();
         this.dynSymNames = new Vector();
+        this.pendingLibraryRelocations = new Hashtable();
         this.copyRelocs = new Hashtable();
         this.libSymSizes = new Hashtable();
         this.pltGotAddr = 0;
@@ -256,7 +257,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     }
     
     public String getPid() { return pid; }
-    public void kill() { running = false; handleExit(); }
+    public void kill() { running = false; cleanup(); }
     public void fail(int status) { running = false; registers[REG_A0] = status; cleanup(); }
     
     private String toHex(int value) { String hex = Integer.toHexString(value); while (hex.length() < 8) { hex = "0" + hex; } return "0x" + hex; }
@@ -482,7 +483,38 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             if (loadedLibraries.contains(libName)) { }
             else { if (loadLibrary(libName)) { if (midlet.debug) { midlet.print("Loaded library: " + libName, stdout, id, scope); } } else { midlet.print("Missing shared library: " + libName, stdout, id, scope); loaded = false; } }
         }
+        if (loaded) {
+            discoverInstalledLibraries();
+            applyPendingLibraryRelocations();
+        }
         return loaded;
+    }
+    private void discoverInstalledLibraries() {
+        // Some shipped shared objects omit DT_NEEDED even though they import
+        // symbols from sibling libraries (e.g. libinit.so -> libutil.so).
+        // Load installed /lib/*.so and /bin/*.so so their exports are visible
+        // to relocations of both the executable and other libraries.
+        String[] dirs = { "/lib/", "/bin/" };
+        for (int d = 0; d < dirs.length; d++) {
+            Vector files = midlet.listVfsFiles(dirs[d]);
+            for (int i = 0; i < files.size(); i++) {
+                String name = (String) files.elementAt(i);
+                if (name.endsWith(".so") && name.indexOf('/') < 0) { loadLibrary(name); }
+            }
+        }
+    }
+    private void applyPendingLibraryRelocations() {
+        for (int i = 0; i < loadedLibraries.size(); i++) {
+            String libName = (String) loadedLibraries.elementAt(i);
+            Hashtable pending = (Hashtable) pendingLibraryRelocations.get(libName);
+            if (pending == null) { continue; }
+            int rel = ((Integer) pending.get("rel")).intValue(), relsz = ((Integer) pending.get("relsz")).intValue(), relent = ((Integer) pending.get("relent")).intValue();
+            int jmprel = ((Integer) pending.get("jmprel")).intValue(), pltrelsz = ((Integer) pending.get("pltrelsz")).intValue(), pltrel = ((Integer) pending.get("pltrel")).intValue();
+            Vector symNames = (Vector) pending.get("symNames");
+            int loadBias = ((Integer) pending.get("loadBias")).intValue();
+            if (rel != 0 && relsz > 0) { applyLibraryRelocations(rel, relsz, relent, symNames, loadBias); }
+            if (jmprel != 0 && pltrelsz > 0) { applyLibraryRelocations(jmprel, pltrelsz, (pltrel == DT_RELA) ? 12 : 8, symNames, loadBias); }
+        }
     }
     private boolean loadLibrary(String libName) {
         if (loadedLibraries.contains(libName)) { return true; }
@@ -574,7 +606,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             }
             offset += 8;
         }
-        if (symtab == 0 || strtab == 0) { rollbackSharedObjectLoad(mappingCount, libraryCount); return false; }
+        if (symtab == 0 || strtab == 0) { pendingLibraryRelocations.remove(libName); rollbackSharedObjectLoad(mappingCount, libraryCount); return false; }
         
         // Register the exported symbols (st_shndx != 0, GLOBAL/WEAK) and the index->name mapping
         Hashtable libSyms = new Hashtable();
@@ -606,12 +638,16 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
 
         for (int i = 0; i < neededOffsets.size(); i++) {
             String needed = readString(memory, strtab + ((Integer) neededOffsets.elementAt(i)).intValue(), 256);
-            if (needed.length() > 0 && !loadedLibraries.contains(needed) && !loadLibrary(needed)) { rollbackSharedObjectLoad(mappingCount, libraryCount); return false; }
+            if (needed.length() > 0 && !loadedLibraries.contains(needed) && !loadLibrary(needed)) { pendingLibraryRelocations.remove(libName); rollbackSharedObjectLoad(mappingCount, libraryCount); return false; }
         }
         
-        // Apply the library's own relocations (.rel.dyn/.rela.dyn and .rel.plt/.rela.plt)
-        applyLibraryRelocations(rel, relsz, libRelent, symNames, loadBias);
-        if (jmprel != 0 && pltrelsz != 0) { applyLibraryRelocations(jmprel, pltrelsz, (pltrel == DT_RELA) ? 12 : 8, symNames, loadBias); }
+        // Defer the library's own relocations until every available shared
+        // object has been loaded: sibling libraries may omit DT_NEEDED.
+        Hashtable pending = new Hashtable();
+        pending.put("rel", new Integer(rel)); pending.put("relsz", new Integer(relsz)); pending.put("relent", new Integer(libRelent));
+        pending.put("jmprel", new Integer(jmprel)); pending.put("pltrelsz", new Integer(pltrelsz)); pending.put("pltrel", new Integer(pltrel));
+        pending.put("symNames", symNames); pending.put("loadBias", new Integer(loadBias));
+        pendingLibraryRelocations.put(libName, pending);
         return true;
     }
     private void rollbackSharedObjectLoad(int mappingCount, int libraryCount) {
@@ -2105,7 +2141,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         } 
         finally { 
             if (midlet.debug) midlet.print("=== ELF FINALLY DEBUG ===", stdout, id, scope);
-            if (!uiWaiting) { executeFiniFunctions(); cleanup(); }
+            if (!uiWaiting && memory != null) { executeFiniFunctions(); }
+            cleanup();
         }
 
         ITEM.put("status", new Double(0));
@@ -2400,8 +2437,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         int maxSym = elfInfo.containsKey("nchain") ? ((Integer) elfInfo.get("nchain")).intValue() : 4096;
         if (maxSym <= 0 || maxSym > 4096) { maxSym = 4096; }
         for (int dynSymCount = 0; dynSymCount < maxSym; dynSymCount++) {
-            int st_name = readIntLE(memory, symOffset), st_value = readIntLE(memory, symOffset + 4), st_size = readIntLE(memory, symOffset + 8), st_info = memory[symOffset + 12] & 0xFF;
-            if (dynSymCount > 0 && st_name == 0 && st_value == 0 && st_size == 0 && st_info == 0) { break; }
+            int st_name = readIntLE(memory, symOffset), st_value = readIntLE(memory, symOffset + 4), st_size = readIntLE(memory, symOffset + 8), st_info = memory[symOffset + 12] & 0xFF, st_shndx = readShortLE(memory, symOffset + 14) & 0xFFFF;
+            if (dynSymCount > 0 && st_name == 0 && st_value == 0 && st_size == 0 && st_info == 0 && st_shndx == 0) { break; }
             
             String symName = (st_name == 0) ? "" : readString(memory, dynstrAddr + st_name, 256);
             if (symName == null) { break; }
@@ -2409,9 +2446,14 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             dynSymNames.addElement(symName);
             Hashtable symInfo = new Hashtable();
             symInfo.put("value", new Integer(st_value)); symInfo.put("size", new Integer(st_size)); symInfo.put("info", new Integer(st_info));
+            symInfo.put("shndx", new Integer(st_shndx));
             symInfo.put("binding", new Integer((st_info >> 4) & 0xF)); symInfo.put("type", new Integer(st_info & 0xF));
             
-            dynamicSymbols.put(symName, symInfo);
+            // On RISC-V an undefined dynsym entry can carry the address of the
+            // local canonical PLT stub (st_shndx == SHN_UNDEF, st_value != 0).
+            // Recording it would make JUMP_SLOT relocations point back at the
+            // PLT stub itself, causing an endless jump-to-self loop at runtime.
+            if (st_shndx != 0) { dynamicSymbols.put(symName, symInfo); }
             
             symOffset += symentSize;
         }
@@ -3035,7 +3077,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         else { registers[REG_A0] = -22; }
     }
     // |
-    private void handleExit() { running = false; cleanup(); }
+    // Let run()'s finally execute shared-library destructors before cleanup().
+    private void handleExit() { running = false; }
     private void cleanup() {
         if (cleaned) { return; }
         cleaned = true;

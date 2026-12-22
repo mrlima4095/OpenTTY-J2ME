@@ -1,6 +1,6 @@
 /* libinit.c - verifies shared-library constructors and transitive DT_NEEDED.
  *
- * Compilar:
+ * Build:
  *   ./build-elf.sh res/apps/src/libinit.c -shared res/apps/dist/libutil.so \
  *       -o res/apps/dist/libinit.so
  */

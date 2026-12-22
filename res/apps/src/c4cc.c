@@ -322,11 +322,29 @@ int preprocess(void)
  return !failed;
 }
 
+/* Register main's parameters (argc/argv). _start leaves argc at [sp] and the
+ * argv pointer array at [sp+4]; main sets fp (x8) = original sp. argc reads
+ * directly from [fp], while argv needs a local slot holding fp+4 so that
+ * *argv / *(argv + 4) resolve to the argument strings. */
+void mainparams()
+{ int n=0, first=ns;
+  need('(',"expected '(' after main");
+  while(tok!=')'&&tok!=Eof)
+  { if(tok==Id&&!named("int")&&!named("char")&&!named("void")&&!named("const")&&!named("signed")&&!named("unsigned"))
+    { if(n<2) { addsym(0); schar[ns-1]=0; } n++; }
+    next();
+  }
+  need(')',"expected ')' after main parameters");
+  if(n>0) soff[first]=0;
+  if(n>1) soff[first+1]=-4;
+  slots=n>1?1:0;
+}
+
 int main(int argc,char **argv)
 { int used=0,i,text,addr,fd; char hdr[256],word[4],out[256];
  if(argc<2||argc>3){printf("usage: c4cc source.c [output]\n");return 1;} src=malloc(MAXSRC);dst=malloc(MAXSRC);data=malloc(MAXDATA);code=malloc(MAXCODE*4);apatch=malloc(MAXPATCH*4);atarget=malloc(MAXPATCH*4);if(!src||!dst||!data||!code||!apatch||!atarget){printf("c4cc: out of memory\n");return 1;}
  line=1;if(!sourcefile(argv[1],0,&used))return 1;src[used]=0;if(!preprocess())return 1;src=dst;p=src;line=1;next();
- if(!(tok==Id&&named("int"))){error("expected int main definition");}else next(); if(!(tok==Id&&named("main"))){error("expected main");}else next();need('(' ,"expected '(' after main");while(tok!=')'&&tok!=Eof)next();need(')',"expected ')' after main parameters");addi(2,2,-512);addi(8,2,512);block();if(tok!=Eof)error("only one main definition is supported"); if(failed)return 1;
+ if(!(tok==Id&&named("int"))){error("expected int main definition");}else next(); if(!(tok==Id&&named("main"))){error("expected main");}else next();mainparams();addi(2,2,-512);addi(8,2,512);if(ns>1){addi(5,8,0);addi(6,5,4);store(6,8,soff[1],0);}block();if(tok!=Eof)error("only one main definition is supported"); if(failed)return 1;
  li(10,0);ecall(93); /* fixed frame leaves expression pushes safely below locals */
  text=nc*4; for(i=0;i<na;i++){addr=BASE+text+atarget[i];code[apatch[i]]=(((addr+0x800)>>12)<<12)|(10<<7)|0x37;code[apatch[i]+1]=(((addr-((addr+0x800)>>12<<12))&4095)<<20)|(10<<15)|(10<<7)|0x13;}
  if(argc==3)copyname(out,argv[2]);else{copyname(out,argv[1]);for(i=0;out[i];i++);if(i>2&&out[i-2]=='.'&&out[i-1]=='c')out[i-2]=0;}fd=open(out,0x241,0755);if(fd<0){printf("c4cc: cannot create %s\n",out);return 1;}for(i=0;i<256;i++)hdr[i]=0;hdr[0]=127;hdr[1]='E';hdr[2]='L';hdr[3]='F';hdr[4]=1;hdr[5]=1;hdr[6]=1;put16(hdr,16,2);put16(hdr,18,243);put32(hdr,20,1);put32(hdr,24,BASE);put32(hdr,28,52);put16(hdr,40,52);put16(hdr,42,32);put16(hdr,44,1);put32(hdr,52,1);put32(hdr,56,256);put32(hdr,60,BASE);put32(hdr,64,BASE);put32(hdr,68,text+nd);put32(hdr,72,text+nd);put32(hdr,76,5);put32(hdr,80,4096);write(fd,hdr,256);for(i=0;i<nc;i++){put32(word,0,code[i]);write(fd,word,4);}if(nd)write(fd,data,nd);close(fd);printf("c4cc: wrote %s (%d bytes)\n",out,256+text+nd);return 0;
