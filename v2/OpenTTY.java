@@ -287,7 +287,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 }
             }
 
-            if (button.equals("Next")) { DeviceName(true); }
+            if (button.equals("Next")) { if (previous != null) { display.setCurrent(previous); } else { DeviceName(true); } }
             else if (button.equals("Finish")) { SetupFinished(); }
         }
         else if (screen.equals("Device Name")) {
