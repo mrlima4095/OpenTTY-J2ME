@@ -1170,7 +1170,7 @@ class Process {
     private Hashtable elfArgs;
     public String name, owner, pid, parentPid, cmd;
     public Hashtable scope, db = new Hashtable(), net = new Hashtable();
-    public final log startTime;
+    public final long startTime;
     public int uid = 1000, priority = DEFAULT_PRIORITY, exitStatus = 0;
     public boolean exited = false;
 
