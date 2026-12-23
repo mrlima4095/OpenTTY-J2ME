@@ -78,15 +78,10 @@ if [ "$LITE" -eq 1 ]; then
     fi
 fi
 
-if [ "$LITE" -eq 1 ]; then
-    mkdir -p "$ROOT/dist"
-    cp "$LITE_ROOT"/dist/OpenTTY.jar "$ROOT/dist/OpenTTY-lite.jar"
-    cp "$LITE_ROOT"/dist/OpenTTY.jad "$ROOT/dist/OpenTTY-lite.jad"
-    echo "=> lite dist copied to $ROOT/dist/OpenTTY-lite.jar (not deployed to /var/www/opentty/dist)"
-else
-    mv "$ROOT"/dist/OpenTTY.* /var/www/opentty/dist
-    echo "=> dist copied to /var/www/opentty/dist"
-fi
+
+mv "$ROOT"/dist/OpenTTY.* /var/www/opentty/dist
+echo "=> dist copied to /var/www/opentty/dist"
+
 
 # Never leave the tree in lite mode without an explicit future request.
 if [ "$LITE" -eq 1 ] && [ "$WAS_LITE" -eq 0 ]; then
