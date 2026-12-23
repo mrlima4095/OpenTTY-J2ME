@@ -780,7 +780,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     private static final String VFS_STORE_PREFIX = "OpenRMS-", VFS_PROTECTED_RECORD = "System file not modify";
     private int vfsWriteStore = 2;
     private boolean vfsReady = false;
-    public
+
     public int vfsDirIndex(String dir) {
         while (dir.length() > 1 && dir.endsWith("/")) { dir = dir.substring(0, dir.length() - 1); }
         if (dir.equals("/bin")) { return 3; }
