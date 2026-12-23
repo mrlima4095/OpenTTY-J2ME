@@ -7,7 +7,8 @@
 #   ./build.sh --lite          build the lite jar (no RISC-V emulator,
 #                               no LuaCanvas / graphics.canvas) and restore
 #                               the full sources afterwards
-#   ./build.sh --local --lite  combine both
+#   ./build.sh --verbose       pass --verbose to sdkcli.jar
+#   ./build.sh --local --lite  combine flags
 
 set -e
 
@@ -16,13 +17,17 @@ cd "$ROOT"
 
 LITE=0
 LOCAL=0
+VERBOSE=0
 for arg in "$@"; do
     case "$arg" in
-        --lite)  LITE=1 ;;
-        --local) LOCAL=1 ;;
-        *) echo "build.sh: unknown flag '$arg' (use --lite or --local)" >&2; exit 2 ;;
+        --lite)    LITE=1 ;;
+        --local)   LOCAL=1 ;;
+        --verbose) VERBOSE=1 ;;
+        *) echo "build.sh: unknown flag '$arg' (use --lite, --local, or --verbose)" >&2; exit 2 ;;
     esac
 done
+SDK_VERBOSE=""
+[ "$VERBOSE" -eq 1 ] && SDK_VERBOSE="--verbose"
 
 [ "$LOCAL" -eq 1 ] || { echo "=> git pull --ff-only"; git pull --ff-only; }
 
@@ -52,12 +57,12 @@ if [ "$LITE" -eq 1 ]; then
     cp -R "$ROOT/src/." "$LITE_ROOT/src/"
     cp -f "$ROOT/nbproject/project.properties" "$LITE_ROOT/nbproject/"
     python3 "$ROOT/res/patch_lite.py" "$LITE_ROOT/src"
-    java -jar "$ROOT/sdkcli.jar" "$LITE_ROOT" OpenTTY.jar OpenTTY.jad
+    java -jar "$ROOT/sdkcli.jar" $SDK_VERBOSE "$LITE_ROOT" OpenTTY.jar OpenTTY.jad
 else
     # sdkcli compiles/preverifies inside build/ but never cleans it: stale
     # classes (e.g. ELF$1 from the full emulator) would leak into lite jars.
     rm -rf "$ROOT/build/compiled" "$ROOT/build/preverified"
-    java -jar "$ROOT/sdkcli.jar" "$ROOT/" OpenTTY.jar OpenTTY.jad
+    java -jar "$ROOT/sdkcli.jar" $SDK_VERBOSE "$ROOT/" OpenTTY.jar OpenTTY.jad
 fi
 
 # Sanity checks for the lite jar: neither the full emulator nor LuaCanvas
@@ -74,11 +79,14 @@ if [ "$LITE" -eq 1 ]; then
 fi
 
 if [ "$LITE" -eq 1 ]; then
-    mv "$LITE_ROOT"/dist/OpenTTY.* /var/www/opentty/dist
+    mkdir -p "$ROOT/dist"
+    cp "$LITE_ROOT"/dist/OpenTTY.jar "$ROOT/dist/OpenTTY-lite.jar"
+    cp "$LITE_ROOT"/dist/OpenTTY.jad "$ROOT/dist/OpenTTY-lite.jad"
+    echo "=> lite dist copied to $ROOT/dist/OpenTTY-lite.jar (not deployed to /var/www/opentty/dist)"
 else
     mv "$ROOT"/dist/OpenTTY.* /var/www/opentty/dist
+    echo "=> dist copied to /var/www/opentty/dist"
 fi
-echo "=> dist copied to /var/www/opentty/dist"
 
 # Never leave the tree in lite mode without an explicit future request.
 if [ "$LITE" -eq 1 ] && [ "$WAS_LITE" -eq 0 ]; then

@@ -251,3 +251,4 @@
 [2026-1.19.1-04x81]	ELF: reset default guest RAM to 512 KB; increase it on demand with memelf <kb> (the memory-exhaustion hint now points to memelf)
 [2026-1.19.1-04x82] Release 1.19.1
 [2026-1.19.1-04x83] 1.19.2 Suite Case
+[2026-1.19.2-04x84]	First boot asks for hostname (no default /etc/hostname in JAR); lite build omits LuaCanvas; dead VFS archive code removed; LuaFunction reuses Runnable roles

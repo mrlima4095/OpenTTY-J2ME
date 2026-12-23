@@ -194,7 +194,7 @@ elseif arg[1] == "list" then
         for pkg_name, pkg in pairs(riscv) do
             print(pkg_name .. " - " .. pkg.description)
         end
-    if arg[2] == "canvas" then
+    elseif arg[2] == "canvas" then
         local canvas = {}
         for pkg_name, pkg in pairs(mirror) do
             if pkg.canvas then
@@ -203,7 +203,7 @@ elseif arg[1] == "list" then
         end
 
         print(":: available packages (" .. #canvas .. "):")
-        for pkg_name, pkg in pairs(riscv) do
+        for pkg_name, pkg in pairs(canvas) do
             print(pkg_name .. " - " .. pkg.description)
         end
     else

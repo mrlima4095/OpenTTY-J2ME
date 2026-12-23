@@ -248,6 +248,19 @@ public class OpenTTYMain {
                 SwingUtilities.invokeAndWait(new Runnable() {
                     public void run() { fireCommand(System.getProperty("opentty.cmd", "echo hello opentty desktop"), "smoke"); }
                 });
+                // Allow first command to settle (e.g. hostname setup -> logged alert).
+                Thread.sleep(1000);
+                // If we landed on a setup TextBox (hostname), finish it then run the command again.
+                Object cur = Display.staticCurrent();
+                if (cur instanceof TextBox) {
+                    SwingUtilities.invokeAndWait(new Runnable() {
+                        public void run() { fireCommand("", "smoke-hostname"); }
+                    });
+                    Thread.sleep(2000);
+                    SwingUtilities.invokeAndWait(new Runnable() {
+                        public void run() { fireCommand(System.getProperty("opentty.cmd", "echo hello opentty desktop"), "smoke"); }
+                    });
+                }
                 // Long suites (tests/lua) need more than the default window;
                 // -Dopentty.smokeAfter=<ms> extends it.
                 Thread.sleep(Long.getLong("opentty.smokeAfter", 4000).longValue());
@@ -513,19 +526,70 @@ System.out.println("[probe]   content " + c.getWidth() + "x" + c.getHeight()
 
     private static void fireCommand(String command, String tag) {
         Object cur = Display.staticCurrent();
+        if (cur instanceof TextBox) {
+            TextBox box = (TextBox) cur;
+            try {
+                if (box.getString() == null || box.getString().length() == 0) {
+                    box.setString(System.getProperty("opentty.smokeHostname", "localhost"));
+                }
+                java.lang.reflect.Field f = Displayable.class.getDeclaredField("commands");
+                f.setAccessible(true);
+                java.util.Vector cmds = (java.util.Vector) f.get(box);
+                java.lang.reflect.Field lf = Displayable.class.getDeclaredField("listener");
+                lf.setAccessible(true);
+                Object listener = lf.get(box);
+                javax.microedition.lcdui.Command finish = null;
+                for (int i = 0; i < cmds.size(); i++) {
+                    javax.microedition.lcdui.Command c = (javax.microedition.lcdui.Command) cmds.elementAt(i);
+                    if (c.getLabel().equals("Finish") || c.getLabel().equals("Login") || c.getLabel().equals("OK")) { finish = c; }
+                }
+                if (finish != null && listener != null) {
+                    System.out.println("[" + tag + "] firing " + finish.getLabel() + " on TextBox");
+                    ((javax.microedition.lcdui.CommandListener) listener).commandAction(finish, box);
+                } else { System.out.println("[" + tag + "] no command/listener on TextBox"); }
+            } catch (Throwable e) { System.out.println("[" + tag + "] TextBox drive failed: " + e); }
+            return;
+        }
         if (!(cur instanceof Form)) { System.out.println("[" + tag + "] no Form to drive: " + cur); return; }
         Form form = (Form) cur;
         try {
+            // Login/setup form: fill missing fields and press Next/Login.
+            boolean loginForm = "OpenTTY - Login".equals(form.getTitle());
             // stdin is the field whose label ends with the prompt "$"/"#".
             TextField stdin = null;
             for (int i = 0; i < form.size(); i++) {
                 Item it = form.get(i);
                 if (it instanceof TextField) {
-                    String l = it.getLabel();
-                    if (l != null && (l.endsWith("$") || l.endsWith("#"))) { stdin = (TextField) it; }
+                    TextField tf = (TextField) it;
+                    String l = tf.getLabel();
+                    if (l != null && (l.endsWith("$") || l.endsWith("#"))) { stdin = tf; }
+                    else if (loginForm && (tf.getString() == null || tf.getString().length() == 0)) {
+                        if ("Username".equals(l)) { tf.setString(System.getProperty("opentty.user", "opentty")); }
+                        else if ("Password".equals(l)) { tf.setString(System.getProperty("opentty.pass", "opentty")); }
+                    }
                 }
             }
-            if (stdin == null) { System.out.println("[" + tag + "] stdin field not found"); return; }
+            if (stdin == null) {
+                if (loginForm) {
+                    java.lang.reflect.Field f = Displayable.class.getDeclaredField("commands");
+                    f.setAccessible(true);
+                    java.util.Vector cmds = (java.util.Vector) f.get(form);
+                    java.lang.reflect.Field lf = Displayable.class.getDeclaredField("listener");
+                    lf.setAccessible(true);
+                    Object listener = lf.get(form);
+                    javax.microedition.lcdui.Command next = null;
+                    for (int i = 0; i < cmds.size(); i++) {
+                        javax.microedition.lcdui.Command c = (javax.microedition.lcdui.Command) cmds.elementAt(i);
+                        if (c.getLabel().equals("Next") || c.getLabel().equals("Login")) { next = c; }
+                    }
+                    if (next != null && listener != null) {
+                        System.out.println("[" + tag + "] firing " + next.getLabel() + " on Login form");
+                        ((javax.microedition.lcdui.CommandListener) listener).commandAction(next, form);
+                    } else { System.out.println("[" + tag + "] no login command/listener"); }
+                    return;
+                }
+                System.out.println("[" + tag + "] stdin field not found"); return;
+            }
             stdin.setString(command);
 
             java.lang.reflect.Field f = Displayable.class.getDeclaredField("commands");
