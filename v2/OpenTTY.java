@@ -311,7 +311,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                     else if (status == 127) { notice("Interrupt", "No such process"); }
                     else { showTaskManager(taskMngrUID); }
                 }
-            } else if (List.SELECT_COMMAND) {
+            } else if (c == List.SELECT_COMMAND) {
                 int sel = taskMngr.getSelectedIndex();
                 if (sel >= 0 && sel < taskMngrPIDs.size()) {
                     String pid = (String) taskMngrPIDs.elementAt(sel);
