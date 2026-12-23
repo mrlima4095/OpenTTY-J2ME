@@ -155,7 +155,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             for (int i = 0; i < bootEntries.size(); i++) {
                 Hashtable e = (Hashtable) bootEntries.elementAt(i);
                 Object title = e.get("title");
-                bootList.append(title != null ? (String) title : ("Entry " + i), null);
+                menu.append(title != null ? (String) title : ("Entry " + i), null);
             }
 
             display.setCurrent(menu);
