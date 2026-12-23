@@ -33,6 +33,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     private List bootList = null;
     private Form bootManual = null;
     private TextBox hostBox = null;
+    private Command hostBack = null;
     private Form credForm = null;
     // |
     // Graphics
@@ -209,11 +210,15 @@ public class OpenTTY extends MIDlet implements CommandListener {
         bootKernel(root, init);
     }
     private void showHostnameSetup(boolean canBack) {
-        hostBox = new TextBox("Device Name", "localhost", 32, TextField.ANY);
-        hostBox.addCommand(new Command("Finish", Command.OK, 1));
-        if (canBack) { hostBox.addCommand(new Command("Back", Command.SCREEN, 2)); }
-        hostBox.addCommand(new Command("Exit", Command.SCREEN, 3));
-        hostBox.setCommandListener(this);
+        if (hostBox == null) {
+            hostBox = new TextBox("Set up device", "localhost", 32, TextField.ANY);
+            hostBox.addCommand(new Command("Finish", Command.OK, 1));
+            hostBack = new Command("Back", Command.BACK, 2);
+            hostBox.addCommand(new Command("Exit", Command.SCREEN, 3));
+            hostBox.setCommandListener(this);
+        }
+        if (canBack) { hostBox.removeCommand(hostBack); hostBox.addCommand(hostBack); }
+        else { hostBox.removeCommand(hostBack); }
         display.setCurrent(hostBox);
         clearBoot();
     }
