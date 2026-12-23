@@ -207,7 +207,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     private void showHostnameSetup(boolean canBack) {
         hostBox = new TextBox("Set up device name", "localhost", 32, TextField.ANY);
         hostBox.addCommand(new Command("Finish", Command.OK, 1));
-        if (canBack) { hostBox.addCommand(new Command("Back", Command.BACK, 2)); }
+        if (canBack) { hostBox.addCommand(new Command("Back", Command.SCREEN, 2)); }
         hostBox.addCommand(new Command("Exit", Command.SCREEN, 3));
         hostBox.setCommandListener(this);
         display.setCurrent(hostBox);
