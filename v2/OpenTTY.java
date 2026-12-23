@@ -250,7 +250,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         else if (screen.equals("Manual Boot")) {
             if (button.equals("Back")) { display.setCurrent(previous); }
             else if (button.equals("Boot")) {
-                String root = ((TextField) d.get(0)).getString().trim(), init = ((TextField) d.get(1)).getString().trim();
+                String root = ((TextField) ((Form) d).get(0)).getString().trim(), init = ((TextField) ((Form) d).get(1)).getString().trim();
                 if (root.length() == 0 || init.length == 0) { warn("Manual Boot", "Missing data!"); }
                 else {
                     Hashtable entry = new Hashtable();
