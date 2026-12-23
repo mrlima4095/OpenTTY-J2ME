@@ -47,7 +47,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     // |
     // MIDlet Loader
     // | (Triggers)
-    public void startApp() { if (sys.containsKey("1")) { } else { loadBootMenu(); } }
+    public void startApp() { if (sys.containsKey("1")) { } else if (!beginSetup()) { loadBootMenu(); } }
     public void pauseApp() { }
     public void destroyApp(boolean unconditional) { notifyDestroyed(); }
     // |
@@ -181,7 +181,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         bootManual = null;
         System.gc();
     }
-    private void defaultBoot(String root, String init) {
+    private boolean beginSetup() {
         boolean user = username.equals(""), pword = passwd().equals("");
         boolean needHost = read("/etc/hostname", globals).trim().length() == 0;
         if (needHost && !user && !pword && System.getProperty("opentty.smoke") != null) {
@@ -192,7 +192,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             needHost = false;
         }
         if (user || pword) {
-            credForm = new Form("Creating credentials");
+            credForm = new Form("Create account");
             credForm.append(env(":: Create " + (user && pword ? "your credentials (user and password)" : user ? "an username" : "a password") + " to your account"));
             if (user) { credForm.append(new TextField("Username", "", 256, TextField.ANY)); }
             if (pword) { credForm.append(new TextField("Password", "", 256, TextField.ANY | TextField.PASSWORD)); }
@@ -200,9 +200,13 @@ public class OpenTTY extends MIDlet implements CommandListener {
             credForm.addCommand(new Command("Exit", Command.SCREEN, 2));
             credForm.setCommandListener(this);
             display.setCurrent(credForm);
-            clearBoot();
-        } else if (needHost) { showHostnameSetup(false); }
-        else { bootKernel(root, init); }
+            return true;
+        } else if (needHost) { showHostnameSetup(false); return true; }
+        return false;
+    }
+    private void defaultBoot(String root, String init) {
+        if (beginSetup()) { return; }
+        bootKernel(root, init);
     }
     private void showHostnameSetup(boolean canBack) {
         hostBox = new TextBox("Device Name", "localhost", 32, TextField.ANY);

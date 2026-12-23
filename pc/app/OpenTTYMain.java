@@ -553,8 +553,8 @@ System.out.println("[probe]   content " + c.getWidth() + "x" + c.getHeight()
         if (!(cur instanceof Form)) { System.out.println("[" + tag + "] no Form to drive: " + cur); return; }
         Form form = (Form) cur;
         try {
-            // Login/setup form: fill missing fields and press Next/Login.
-            boolean loginForm = "OpenTTY - Login".equals(form.getTitle());
+            // Login/setup form: fill missing fields and press Next/Login/Finish.
+            boolean loginForm = "OpenTTY - Login".equals(form.getTitle()) || "Create account".equals(form.getTitle());
             // stdin is the field whose label ends with the prompt "$"/"#".
             TextField stdin = null;
             for (int i = 0; i < form.size(); i++) {
@@ -580,7 +580,7 @@ System.out.println("[probe]   content " + c.getWidth() + "x" + c.getHeight()
                     javax.microedition.lcdui.Command next = null;
                     for (int i = 0; i < cmds.size(); i++) {
                         javax.microedition.lcdui.Command c = (javax.microedition.lcdui.Command) cmds.elementAt(i);
-                        if (c.getLabel().equals("Next") || c.getLabel().equals("Login")) { next = c; }
+                        if (c.getLabel().equals("Next") || c.getLabel().equals("Login") || c.getLabel().equals("Finish")) { next = c; }
                     }
                     if (next != null && listener != null) {
                         System.out.println("[" + tag + "] firing " + next.getLabel() + " on Login form");
