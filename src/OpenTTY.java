@@ -192,7 +192,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             needHost = false;
         }
         if (user || pword) {
-            credForm = new Form("Create account");
+            credForm = new Form("Creating credentials");
             credForm.append(env(":: Create " + (user && pword ? "your credentials (user and password)" : user ? "an username" : "a password") + " to your account"));
             if (user) { credForm.append(new TextField("Username", "", 256, TextField.ANY)); }
             if (pword) { credForm.append(new TextField("Password", "", 256, TextField.ANY | TextField.PASSWORD)); }
@@ -205,7 +205,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         else { bootKernel(root, init); }
     }
     private void showHostnameSetup(boolean canBack) {
-        hostBox = new TextBox("Set up device name", "localhost", 32, TextField.ANY);
+        hostBox = new TextBox("Device Name", "localhost", 32, TextField.ANY);
         hostBox.addCommand(new Command("Finish", Command.OK, 1));
         if (canBack) { hostBox.addCommand(new Command("Back", Command.SCREEN, 2)); }
         hostBox.addCommand(new Command("Exit", Command.SCREEN, 3));
