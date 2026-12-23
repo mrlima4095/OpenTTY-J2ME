@@ -692,10 +692,9 @@ case 'search': {
             echo json_encode(array('ok' => 1, 'it' => array(), 'nx' => '', 'pd' => 1));
             exit;
         }
-        $nx = '';
-        if (count($items) >= $n && count($items) > 0) {
-            $nx = (string)($items[count($items) - 1]['id'] ?? '');
-        }
+        // Even a short/throttled page can be continued with after=<last id>,
+        // so send a bookmark whenever the feed returned any rows.
+        $nx = count($items) > 0 ? (string)($items[count($items) - 1]['id'] ?? '') : '';
         echo json_encode(array('ok' => 1, 'it' => $items, 'nx' => $nx));
         exit;
     }

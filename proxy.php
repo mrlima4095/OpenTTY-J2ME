@@ -448,9 +448,18 @@ if (preg_match('#^https?://(?:www\.)?wattpad\.com/#i', $url)) {
         . ' (KHTML, like Gecko) Chrome/120.0 Safari/537.36';
 }
 
-$accept = preg_match('#^https?://(?:www\.)?wattpad\.com/v5/#i', $url)
-    ? 'application/json, text/plain, */*'
-    : 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7';
+// Reddit's image CDN treats an HTML-first Accept as a browser navigation: it
+// 307-redirects to www.reddit.com/media, which then blocks bots with 403 HTML.
+// Ask only for formats old MIDP devices can decode (no WebP) so i.redd.it,
+// preview.redd.it and external-preview.redd.it return the raw image.
+$accept = 'text/html,application/xhtml+xml,application/xml;q=0.9,application/json;q=0.8,*/*;q=0.7';
+if (preg_match('#^https?://(?:[a-z0-9-]+\.)?redd\.it/#i', $url)
+    || preg_match('#^https?://(?:www\.|old\.)?reddit\.com/media#i', $url)
+    || preg_match('#\.(?:jpe?g|png|gif|webp)(?:\?|$)#i', $url)) {
+    $accept = 'image/jpeg,image/png,image/gif;q=0.9,*/*;q=0.5';
+} elseif (preg_match('#^https?://(?:www\.)?wattpad\.com/v5/#i', $url)) {
+    $accept = 'application/json, text/plain, */*';
+}
 
 $forwardHeaders = array(
     'Accept: ' . $accept,
