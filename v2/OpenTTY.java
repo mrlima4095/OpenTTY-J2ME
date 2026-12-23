@@ -289,7 +289,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         else if (screen.equals("Device Name")) {
             if (button.equals("Finish")) {
                 String value = ((TextBox) d).getString().trim();
-                if (value.length == 0) { warn("Setup", "A device name is required."); }
+                if (value.equals("")) { warn("Setup", "A device name is required."); }
                 else {
                     write("/etc/hostname", value, 0, globals);
                     SetupFinished();
