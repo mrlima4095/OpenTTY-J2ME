@@ -161,7 +161,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
             display.setCurrent(menu);
         }
         else { cfg = null; BootEntry(null); }
-        return true;
     }
     public void Boot(String root, String init) {
         try {
