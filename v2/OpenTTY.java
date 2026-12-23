@@ -33,7 +33,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public void destroyApp(boolean unconditional) { notifyDestroyed(); }
     // | Setup
     public boolean Setup() {
-        boolean user = username.trim().equals(""), password = passwd().trim().equals(""), needHost = read("/etc/hostname", globals).trim().length() == 0;
+        boolean user = username.equals(""), password = passwd().equals(""), needHost = read("/etc/hostname", globals).trim().length() == 0;
         if (user || password) {
             Form register = new Form("Credentials");
             register.append(env(":: Create " + (user && password ? "your credentials (user and password)" : user ? "an username" : "a password") + " to your account"));
@@ -43,6 +43,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             register.addCommand(new Command("Exit", Command.SCREEN, 2));
             register.setCommandListener(this);
             display.setCurrent(register);
+            warn("Debug", "User: \"" + username + "\"+\nPassword: \"" + passwd() + "\n\nHostname: \"" + read("/etc/hostname", globals));
 
             return true;
         } else if (needHost) {
