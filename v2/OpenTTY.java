@@ -286,7 +286,12 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 }
             }
 
-            if (button.equals("Next")) { if (previous != null) { display.setCurrent(previous); } else { previous = display.getCurrent(); DeviceName(true); } }
+            if (button.equals("Next")) {
+                Displayable current = display.getCurrent();
+                if (previous != null) { display.setCurrent(previous); } else { DeviceName(true); }
+                previous = current; current = null; 
+                
+            }
             else if (button.equals("Finish")) { SetupFinished(); }
         }
         else if (screen.equals("Device Name")) {
@@ -333,7 +338,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
 
     public int notice(String title, String message) { return notice(title, message, taskMngr); }
     public int notice(String title, String message, Displayable next) { if (message == null || message.length() == 0) { return 2; } Alert alert = new Alert(title, message, null, AlertType.WARNING); alert.setTimeout(2000); display.setCurrent(alert, next); return 0; }
-    
+
     // Kernel
     // | 
     public String genpid() { do { lastPID++; } while (lastPID < 1 || sys.containsKey(String.valueOf(lastPID))); return String.valueOf(lastPID); }
