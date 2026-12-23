@@ -343,11 +343,11 @@ public class OpenTTY extends MIDlet implements CommandListener {
         if (proc == null) { return 127; }
         if (proc.uid != uid && uid != 0) { return 13; }
 
-        if (!signal.equals("9") && process.sighandler != null) {
+        if (!signal.equals("9") && proc.sighandler != null) {
             try {
                 Vector args = new Vector();
                 args.addElement(signal);
-                ((Lua.LuaFunction) process.sighandler).call(args);
+                ((Lua.LuaFunction) proc.sighandler).call(args);
             } catch (Throwable e) {
 
             }
