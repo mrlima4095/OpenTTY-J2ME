@@ -36,6 +36,8 @@ public class OpenTTY extends MIDlet implements CommandListener {
         boolean user = username.equals(""), password = passwd().equals(""), needHost = read("/etc/hostname", globals).trim().length() == 0;
         if (user || password) {
             Form register = new Form("Credentials");
+            if (user) { credForm.append(new TextField("Username", "", 256, TextField.ANY)); }
+            if (password) { credForm.append(new TextField("Password", "", 256, TextField.ANY | TextField.PASSWORD)); }
             register.addCommand(new Command(needHost ? "Next" : "Finish", Command.OK, 1));
             register.addCommand(new Command("Exit", Command.SCREEN, 2));
             register.setCommandListener(this);

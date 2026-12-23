@@ -62,7 +62,7 @@ else
     # sdkcli compiles/preverifies inside build/ but never cleans it: stale
     # classes (e.g. ELF$1 from the full emulator) would leak into lite jars.
     rm -rf "$ROOT/build/compiled" "$ROOT/build/preverified"
-    java -jar "$ROOT/sdkcli.jar"  "$ROOT/" OpenTTY.jar OpenTTY.jad $SDK_VERBOSE
+    java -jar "$ROOT/sdkcli.jar" $SDK_VERBOSE "$ROOT/" OpenTTY.jar OpenTTY.jad
 fi
 
 # Sanity checks for the lite jar: neither the full emulator nor LuaCanvas
