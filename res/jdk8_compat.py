@@ -187,7 +187,12 @@ lua = rename_lines(lua, 3744, 3887, "arg", "kernelArg")
 lua = rename_lines(lua, 3744, 3887, "scope", "kernelScope")
 lua = rename_lines(lua, 3744, 3887, "pid", "kernelPid")
 
-lua = rename_lines(lua, 4428, 4680, "args", "argv")           # exec(Vector)
+# exec(Vector args): the parameter and the later String[] local share the name.
+# Rename the parameter separately; do NOT rename body uses of `args` to `argv`,
+# because LuaFunction has a `private Vector argv` field that would silently
+# shadow the intended local and throw an NPE when os.execute runs.
+lua = rename_lines(lua, 4426, 4431, "args", "callArgs")       # exec(Vector) parameter
+lua = rename_lines(lua, 4457, 4680, "args", "cmdArgs")        # String[] args local
 lua = rename_block(lua, 4495, "in", "inputStream")            # exec(".", ...)
 
 # Static helpers must live on the top-level class (CLDC/Java 1.4 forbids
