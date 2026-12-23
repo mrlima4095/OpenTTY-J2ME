@@ -129,7 +129,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                     entry.put("root", "/");
                     entry.put("init", "/bin/init");
                     cur = entry;
-                    entries.addElement(cur);
+                    bootEntries.addElement(cur);
                 }
                 else if (cur != null) {
                     if (line.equals("}")) { cur = null; continue; }
