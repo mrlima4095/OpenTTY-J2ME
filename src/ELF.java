@@ -4052,7 +4052,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     }
     // Same resolution as the Lua side: /etc/hostname when the user set one,
     // otherwise the machine name the desktop shim publishes.
-    private String readHostName() { return midlet.hostName(scope); }
+    private String readHostName() { return midlet.read("/etc/hostname", scope); }
     private void handleUnlinkat() {
         // unlinkat(dirfd, path, flags) - flags&AT_REMOVEDIR => rmdir
         int dirfd = registers[REG_A0];
