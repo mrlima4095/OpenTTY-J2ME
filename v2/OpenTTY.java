@@ -33,7 +33,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public void destroyApp(boolean unconditional) { notifyDestroyed(); }
     // | Setup
     public boolean Setup() {
-        boolean user = username.equals(""), password = passwd().equals(""), needHost = read("/etc/hostname", globals).trim().length() == 0;
+        boolean user = username.trim().equals(""), password = passwd().trim().equals(""), needHost = read("/etc/hostname", globals).trim().length() == 0;
         if (user || password) {
             Form register = new Form("Credentials");
             register.append(env(":: Create " + (user && password ? "your credentials (user and password)" : user ? "an username" : "a password") + " to your account"));
@@ -55,7 +55,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public void DeviceName(boolean canBack) {
         TextBox host = new TextBox("Device Name", "localhost", 32, TextField.ANY);
         host.addCommand(new Command("Finish", Command.OK, 1));
-        if (canBack) { host.addCommand(new Command("Back", Command.BACK, 2)); }
+        if (canBack) { host.addCommand(new Command("Back", Command.BACK, 2)); previous = display.getCurrent(); }
         host.addCommand(new Command("Exit", Command.EXIT, 3));
         host.setCommandListener(this);
         display.setCurrent(host);
@@ -298,7 +298,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                     SetupFinished();
                 }
             }
-            else if (button.equals("Back")) { display.setCurrent(previous); }
+            else if (button.equals("Back")) { Displayable current = display.getCurrent(); display.setCurrent(previous); previous = current; current = null; }
         }
         else if (screen.equals("Running")) {
             if (button.equals("Back")) { 
