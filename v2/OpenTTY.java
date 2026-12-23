@@ -333,7 +333,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     
     // Kernel
     // | 
-    public String genpid() { do { lastPid++; } while (lastPid < 1 || sys.containsKey(String.valueOf(lastPid))); return String.valueOf(lastPid); }
+    public String genpid() { do { lastPID++; } while (lastPID < 1 || sys.containsKey(String.valueOf(lastPID))); return String.valueOf(lastPID); }
     public String getpid(String name) {for (Enumeration KEYS = sys.keys(); KEYS.hasMoreElements();) { String PID = (String) KEYS.nextElement(); Process process = (Process) sys.get(PID); if (process != null && process.name != null && name != null && name.equals(process.name)) { return PID; } } return null; } 
 
     public int sendSignal(String pid, String signal, int uid) {
