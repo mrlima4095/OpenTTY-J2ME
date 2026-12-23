@@ -205,7 +205,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         else { bootKernel(root, init); }
     }
     private void showHostnameSetup(boolean canBack) {
-        hostBox = new TextBox("Set up device", "localhost", 32, TextField.ANY);
+        hostBox = new TextBox("Set up device name", "localhost", 32, TextField.ANY);
         hostBox.addCommand(new Command("Finish", Command.OK, 1));
         if (canBack) { hostBox.addCommand(new Command("Back", Command.BACK, 2)); }
         hostBox.addCommand(new Command("Exit", Command.SCREEN, 3));
@@ -277,8 +277,8 @@ public class OpenTTY extends MIDlet implements CommandListener {
     }
     private void afterCredentials() { if (read("/etc/hostname", globals).trim().length() == 0) { showHostnameSetup(credForm != null); } else { logged(); } }
     private void logged() {
-        Form screen = new Form("OpenTTY " + build);
-        screen.append("OpenTTY setup is complete. Exit and reopen the MIDlet to access the system.");
+        Form screen = new Form("OpenTTY " + getAppProperty("MIDlet-Version"));
+        screen.append("OpenTTY setup is complete.\n\nExit and reopen the MIDlet to access the system.");
         screen.addCommand(new Command("Exit", Command.EXIT, 1));
         screen.setCommandListener(this);
         display.setCurrent(screen);
