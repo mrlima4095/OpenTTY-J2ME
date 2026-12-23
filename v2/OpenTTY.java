@@ -319,7 +319,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
 
                     if (p != null && p.screen != null) {
                         if (p.uid == taskMngrUID || taskMngrUID == 0) { display.setCurrent(p.screen); }
-                        else { note("Switch", "Operation not permitted"); }
+                        else { notice("Switch", "Operation not permitted"); }
                     }
                 }
             }
