@@ -3898,7 +3898,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                     }
                 }
                 
-                fileDescriptors.remove(fd);
+                fileDescriptors.remove(new Integer(fd));
                 fileDescriptors.remove(fd + ":path");
                 registers[REG_A0] = 0;
             } catch (Exception e) { registers[REG_A0] = -1; }

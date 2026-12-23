@@ -10,9 +10,8 @@
 # WHY JDK 8:
 #   CLDC 1.0 has StringBuffer but not StringBuilder, and only javac <= 8 can
 #   emit -source/-target 1.4 bytecode (StringBuffer-based concatenation).
-#   res/jdk8_compat.py applies the CLDC-safe rewrites that sdkcli's compiler
-#   does implicitly (explicit boxing, switch-case local scope, outer static
-#   helpers), to a work copy of src/ only.
+#   src/ itself is already CLDC/Java 1.4-compatible, so the same sources build
+#   with both sdkcli.jar (build.sh) and JDK 8 javac (build2.sh).
 #
 # Usage:
 #   ./build2.sh                 git pull --ff-only + full build
@@ -176,18 +175,10 @@ cp -R "$ROOT/src/." "$WORK_SRC/"
 
 if [ "$LITE" -eq 1 ]; then
     echo "=> Prepare lite sources (ELF stub, no LuaCanvas / graphics.canvas)"
-    if grep -q "ELF Lite" "$WORK_SRC/ELF.java"; then
-        WAS_LITE=1
-    else
-        WAS_LITE=0
-        cp -f "$ROOT/res/archive/elf/Lite.java" "$WORK_SRC/ELF.java"
-        sed -i 's/public static final boolean ELF_LITE = false;/public static final boolean ELF_LITE = true;/' \
-            "$WORK_SRC/OpenTTY.java"
-    fi
-    python3 "$ROOT/res/jdk8_compat.py" "$WORK_SRC"
+    cp -f "$ROOT/res/archive/elf/Lite.java" "$WORK_SRC/ELF.java"
+    sed -i 's/public static final boolean ELF_LITE = false;/public static final boolean ELF_LITE = true;/' \
+        "$WORK_SRC/OpenTTY.java"
     python3 "$ROOT/res/patch_lite.py" "$WORK_SRC"
-else
-    python3 "$ROOT/res/jdk8_compat.py" "$WORK_SRC"
 fi
 
 # Copy non-Java resources (bin/, boot/, etc/, lib/, icon.png, ...) into output.
