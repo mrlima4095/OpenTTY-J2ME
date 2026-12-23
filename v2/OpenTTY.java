@@ -278,8 +278,8 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 if (user.equals("") || password.equals("")) { warn("Register", "Missing credentails!"); return; }
                 else if (user.equals("root")) { warn("Register", "Invalid username!"); quest1.setString(""); return; }
                 else {
-                    writeRMS("OpenRMS", value.getBytes(), 1);
-                    writeRMS("OpenRMS", String.valueOf(value.hashCode()).getBytes(), 2);
+                    writeRMS("OpenRMS", user.getBytes(), 1);
+                    writeRMS("OpenRMS", String.valueOf(password.hashCode()).getBytes(), 2);
                 }
             }
 
