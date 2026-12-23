@@ -143,7 +143,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             }
             cfg = null; 
 
-            List menu = new List("Boot Menu");
+            List menu = new List("Boot Menu", List.IMPLICIT);
             menu.addCommand(new Command("Boot", Command.OK, 1));
             menu.addCommand(new Command("Manual Boot", Command.ITEM, 2));
             menu.addCommand(new Command("Exit", Command.EXIT, 3));
