@@ -57,12 +57,12 @@ if [ "$LITE" -eq 1 ]; then
     cp -R "$ROOT/src/." "$LITE_ROOT/src/"
     cp -f "$ROOT/nbproject/project.properties" "$LITE_ROOT/nbproject/"
     python3 "$ROOT/res/patch_lite.py" "$LITE_ROOT/src"
-    java -jar "$ROOT/sdkcli.jar" --verbose "$LITE_ROOT" OpenTTY.jar OpenTTY.jad
+    java -jar "$ROOT/sdkcli.jar" $SDK_VERBOSE "$LITE_ROOT" OpenTTY.jar OpenTTY.jad
 else
     # sdkcli compiles/preverifies inside build/ but never cleans it: stale
     # classes (e.g. ELF$1 from the full emulator) would leak into lite jars.
     rm -rf "$ROOT/build/compiled" "$ROOT/build/preverified"
-    java -jar "$ROOT/sdkcli.jar" --verbose "$ROOT/" OpenTTY.jar OpenTTY.jad
+    java -jar "$ROOT/sdkcli.jar"  "$ROOT/" OpenTTY.jar OpenTTY.jad $SDK_VERBOSE
 fi
 
 # Sanity checks for the lite jar: neither the full emulator nor LuaCanvas
