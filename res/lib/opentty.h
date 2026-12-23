@@ -171,7 +171,12 @@ int opentty_spawn(const char *path, int *pid_out);
 int opentty_waitpid(int pid, int *status_out);
 int opentty_shell(const char *command);
 int opentty_getenv(const char *key, char *buffer, size_t size);
+int opentty_setenv(const char *key, const char *value);
 int opentty_expand_env(const char *text, char *buffer, size_t size);
+
+/* Send a request to a Lua service process (os.request). Returns the response
+ * length written to out (when out != 0) or a numeric response/error code. */
+int opentty_request(const char *target, const char *payload, const char *arg, char *out, int out_size);
 
 /* Copy source path to destination path, like Lua `io.copy` for file paths.
  * Returns 0 on success, 127 when the source is missing, negative on error. */

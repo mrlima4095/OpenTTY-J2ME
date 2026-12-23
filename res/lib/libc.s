@@ -247,6 +247,8 @@ LIBWRAP LIB_PROC_SPAWN,      opentty_spawn
 LIBWRAP LIB_PROC_WAITPID,    opentty_waitpid
 LIBWRAP LIB_PROC_SHELL,      opentty_shell
 LIBWRAP LIB_PROC_GETENV,     opentty_getenv
+LIBWRAP LIB_PROC_SETENV,     opentty_setenv
+LIBWRAP LIB_PROC_REQUEST,    opentty_request
 LIBWRAP LIB_PROC_EXPAND_ENV, opentty_expand_env
 LIBWRAP LIB_COPY,            opentty_copy
 LIBWRAP LIB_GETPROP,         opentty_getprop

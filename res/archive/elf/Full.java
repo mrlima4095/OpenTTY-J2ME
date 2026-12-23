@@ -184,7 +184,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         LIB_UI_LIST_SELECTED = LIB_BASE + 94, LIB_UI_SET_FONT = LIB_BASE + 95,
         LIB_UI_SET_LAYOUT = LIB_BASE + 96, LIB_UI_SHOW_ALERT = LIB_BASE + 97,
         LIB_GETUID = LIB_BASE + 99, LIB_COPY = LIB_BASE + 100,
-        LIB_GETPROP = LIB_BASE + 101;
+        LIB_GETPROP = LIB_BASE + 101, LIB_PROC_SETENV = LIB_BASE + 102,
+        LIB_PROC_REQUEST = LIB_BASE + 103;
 
     // Relocation types
     private static final int R_RISCV_NONE = 0, R_RISCV_32 = 1, R_RISCV_RELATIVE = 3, R_RISCV_COPY = 4, R_RISCV_JUMP_SLOT = 5, R_RISCV_GLOB_DAT = 6;
@@ -752,6 +753,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         libc.put("opentty_waitpid", new Integer(createLibraryStub(LIB_PROC_WAITPID)));
         libc.put("opentty_shell", new Integer(createLibraryStub(LIB_PROC_SHELL)));
         libc.put("opentty_getenv", new Integer(createLibraryStub(LIB_PROC_GETENV)));
+        libc.put("opentty_setenv", new Integer(createLibraryStub(LIB_PROC_SETENV)));
+        libc.put("opentty_request", new Integer(createLibraryStub(LIB_PROC_REQUEST)));
         libc.put("lcdui_set_label", new Integer(createLibraryStub(LIB_UI_SET_LABEL)));
         libc.put("opentty_expand_env", new Integer(createLibraryStub(LIB_PROC_EXPAND_ENV)));
         libc.put("opentty_socket_reader_start", new Integer(createLibraryStub(LIB_SOCKET_READER_START)));
@@ -879,6 +882,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             case LIB_PROC_WAITPID - LIB_BASE: registers[REG_A0] = procWaitpid(registers[REG_A0], registers[REG_A1]); break;
             case LIB_PROC_SHELL - LIB_BASE: registers[REG_A0] = procShell(registers[REG_A0]); break;
             case LIB_PROC_GETENV - LIB_BASE: registers[REG_A0] = procGetenv(registers[REG_A0], registers[REG_A1], registers[REG_A2]); break;
+            case LIB_PROC_SETENV - LIB_BASE: registers[REG_A0] = procSetenv(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_PROC_REQUEST - LIB_BASE: registers[REG_A0] = procRequest(registers[REG_A0], registers[REG_A1], registers[REG_A2], registers[REG_A3]); break;
             case LIB_UI_SET_LABEL - LIB_BASE: registers[REG_A0] = uiSetLabel(registers[REG_A0], registers[REG_A1]); break;
             case LIB_PROC_EXPAND_ENV - LIB_BASE: registers[REG_A0] = procExpandEnv(registers[REG_A0], registers[REG_A1], registers[REG_A2]); break;
             case LIB_GC - LIB_BASE: Runtime.getRuntime().gc(); registers[REG_A0] = 0; break;
@@ -1147,10 +1152,57 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     }
     private int procGetenv(int keyPtr, int buffer, int size) {
         if (keyPtr == 0 || buffer == 0 || size <= 0) { return -22; }
-        Object value = scope == null ? null : scope.get(uiString(keyPtr));
+        String key = uiString(keyPtr);
+        Object value = scope == null ? null : scope.get(key);
+        if (value == null && midlet != null && midlet.attributes != null) { value = midlet.attributes.get(key); }
         String text = value == null ? "" : String.valueOf(value);
         libcWriteCStringN(buffer, text, size);
         return text.length();
+    }
+    private int procSetenv(int keyPtr, int valuePtr) {
+        if (keyPtr == 0) { return -22; }
+        String key = uiString(keyPtr);
+        if (key.length() == 0) { return -22; }
+        if (valuePtr == 0) {
+            if (scope != null) { scope.remove(key); }
+            if (midlet != null && midlet.attributes != null) { midlet.attributes.remove(key); }
+            return 0;
+        }
+        String value = uiString(valuePtr);
+        if (scope != null) { scope.put(key, value); }
+        if (midlet != null && midlet.attributes != null) { midlet.attributes.put(key, value); }
+        return 0;
+    }
+    private int procRequest(int targetPtr, int payloadPtr, int argPtr, int outBuf) {
+        if (targetPtr == 0 || payloadPtr == 0) { return -22; }
+        String target = uiString(targetPtr);
+        String payload = uiString(payloadPtr);
+        Object arg = argPtr == 0 ? null : uiString(argPtr);
+        if (midlet == null || !midlet.sys.containsKey(target)) { return -3; }
+        Object obj = midlet.sys.get(target);
+        if (!(obj instanceof Process)) { return -3; }
+        Process process = (Process) obj;
+        if (process.lua == null || process.handler == null) { return -38; }
+        Lua lua = (Lua) process.lua;
+        Vector args = new Vector();
+        args.addElement(payload);
+        args.addElement(arg);
+        args.addElement(scope);
+        args.addElement(pid);
+        args.addElement(new Double(id));
+        try {
+            Object response = ((Lua.LuaFunction) process.handler).call(args);
+            if (outBuf != 0) {
+                int outSize = getSyscallParam(4);
+                String text = response == null ? "" : String.valueOf(response);
+                if (outSize > 0) { libcWriteCStringN(outBuf, text, outSize); }
+                return text.length();
+            }
+            if (response instanceof Double) { return ((Double) response).intValue(); }
+            return response == null ? 0 : 1;
+        } catch (Throwable e) {
+            return -1;
+        }
     }
     private int procExpandEnv(int textPtr, int buffer, int size) {
         if (textPtr == 0 || buffer == 0 || size <= 0) { return -22; }
