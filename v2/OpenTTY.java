@@ -234,7 +234,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         else if (screen.equals("Boot Menu")) {
             if (c == List.SELECT_COMMAND || button.equals("Boot")) {
                 int sel = ((List) d).getSelectedIndex();
-                if (sel >= 0 && sel < bootEntries.size()) { BootEntry(bootEntries.elementAt(index)); }
+                if (sel >= 0 && sel < bootEntries.size()) { BootEntry(bootEntries.elementAt(sel)); }
             }
             else if (button.equals("Manual Boot")) {
                 Form boot = new Form("Manual Boot");
