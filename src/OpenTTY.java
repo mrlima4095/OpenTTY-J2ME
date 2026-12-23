@@ -2,68 +2,75 @@ import javax.microedition.lcdui.*;
 import javax.microedition.midlet.MIDlet;
 import javax.microedition.media.control.*;
 import javax.microedition.io.file.*;
-import javax.wireless.messaging.*;
 import javax.microedition.media.*;
 import javax.microedition.rms.*;
 import javax.microedition.io.*;
 import java.util.*;
 import java.io.*;
 // |
-// OpenTTY MIDlet
 public class OpenTTY extends MIDlet implements CommandListener {
-    // Kept in sync by res/swap_lite.sh so Lua need not load ELF at startup.
     public static final boolean ELF_LITE = false;
     // Behavior Settings
     public long uptime = System.currentTimeMillis();
     public boolean useCache = true, debug = false;
     // |
     // System Objects
-    public int lastID = 1000, lastPid = 1, memory_size = 512;
+    public int lastID = 1000, lastPID = 1, memory_size = 512;
     public Random random = new Random();
     public Runtime runtime = Runtime.getRuntime();
-    public Object shell;
+    public Object shell = null;
     // |
     public Hashtable attributes = new Hashtable(), fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable();
-    private Hashtable vfsFiles = new Hashtable();
-    private boolean vfsReady = false;
-    public String username = read("/home/OpenRMS", globals), build = "2026-1.19.2-04x84";
-    // | (Boot Menu / chroot)
-    public String chroot = "";
-    public Vector bootEntries = null;
-    private List bootList = null;
-    private Form bootManual = null;
-    private TextBox hostBox = null;
-    private Command hostBack = null;
-    private Form credForm = null;
     // |
-    // Graphics
-    public Display display = Display.getDisplay(this);
-    public Displayable previous = null;
-    public List taskMngr = null;
-    private Vector taskMngrPids = null;
-    // UID of the process that opened the task manager: Interrupt checks it
-    // before signalling anyone, so a normal user cannot stop other users'
-    // (or root's) processes.
-    private int taskMngrUid = 1000;
-    // |
-    // MIDlet Loader
-    // | (Triggers)
-    public void startApp() { if (sys.containsKey("1")) { } else if (!beginSetup()) { loadBootMenu(); } }
+    public String username = loadRMS("OpenRMS", 1), build = "2026-1.19.2-04x84", chroot = "";
+    public static String passwd() { return loadRMS("OpenRMS", 2); }
+    public static boolean passwd(String query) { return query != null && String.valueOf(query.hashCode()).equals(loadRMS("OpenRMS", 2)); }
+    //
+    // MIDlet
+    // | Triggers
+    public void startApp() { if (sys.containsKey("1")) { } else { Boot(); } }
     public void pauseApp() { }
     public void destroyApp(boolean unconditional) { notifyDestroyed(); }
-    // |
-    // | -=-=-=-=-=-=-=-=-=-=-
-    // | (Boot Menu)
-    public boolean loadBootMenu() {
-        String cfg = read("/boot/grub.cfg", globals);
+    // | Setup
+    public boolean Setup() {
+        boolean user = username.equals(""), password = passwd().equals(""), needHost = read("/etc/hostname", globals).trim().length() == 0;
+        if (user || password) {
+            Form register = new Form("Credentials");
+            register.append(env(":: Create " + (user && password ? "your credentials (user and password)" : user ? "an username" : "a password") + " to your account"));
+            if (user) { register.append(new TextField("Username", "", 256, TextField.ANY)); }
+            if (password) { register.append(new TextField("Password", "", 256, TextField.ANY | TextField.PASSWORD)); }
+            register.addCommand(new Command(needHost ? "Next" : "Finish", Command.OK, 1));
+            register.addCommand(new Command("Exit", Command.SCREEN, 2));
+            register.setCommandListener(this);
+            display.setCurrent(register);
 
-        int count = countBootEntries(cfg);
-        if (count == 1) { Hashtable entry = parseBootEntry(cfg); cfg = null; bootEntry(entry); }
-        else if (count > 1) { bootEntries = parseBootMenu(cfg); cfg = null; showBootMenu(); }
-        else { cfg = null; bootEntry(null); }
-        return true;
+            return true;
+        } else if (needHost) {
+            DeviceName(false);
+
+            return true;
+        }
+        return false;
+    } 
+    public void DeviceName(boolean canBack) {
+        TextBox host = new TextBox("Device Name", "localhost", 32, TextField.ANY);
+        host.addCommand(new Command("Finish", Command.OK, 1));
+        if (canBack) { host.addCommand(new Command("Back", Command.SCREEN, 2)); }
+        host.addCommand(new Command("Exit", Command.SCREEN, 3));
+        host.setCommandListener(this);
+        display.setCurrent(host);
     }
-    public int countBootEntries(String cfg) { int count = 0, at = 0; if (cfg == null) { return 0; } while ((at = cfg.indexOf("menuentry", at)) >= 0) { count++; at += 9; } return count; } 
+    public void SetupFinished() {
+        Form screen = new Form("OpenTTY " + getAppProperty("MIDlet-Version"));
+        screen.append("OpenTTY setup is complete.\n\nExit and reopen the MIDlet to access the system.");
+        screen.addCommand(new Command("Exit", Command.EXIT, 1));
+        screen.setCommandListener(this);
+        display.setCurrent(screen);
+    }
+    // | Boot Menu
+    public Vector bootEntries = null;
+
+    public int countbootEntries(String cfg) { int count = 0, at = 0; if (cfg == null) { return 0; } while ((at = cfg.indexOf("menuentry", at)) >= 0) { count++; at += 9; } return count; }
     public Hashtable parseBootEntry(String cfg) {
         String title = null, root = null, init = null;
         if (cfg != null) {
@@ -99,141 +106,66 @@ public class OpenTTY extends MIDlet implements CommandListener {
         entry.put("init", init);
         return entry;
     }
-    public Vector parseBootMenu(String cfg) {
-        Vector entries = new Vector();
-        if (cfg == null || cfg.length() == 0) { return entries; }
+    
+    public void Boot() {
+        if (Setup()) { return; }
 
-        String[] lines = split(cfg, '\n');
-        Hashtable cur = null;
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i].trim();
-            if (line.length() == 0 || line.startsWith("#")) { continue; }
+        String cfg = read("/boot/grub.cfg", globals);
 
-            if (line.startsWith("set ")) { continue; }
-            else if (line.startsWith("menuentry")) {
-                int q1 = line.indexOf('"'), q2 = q1 >= 0 ? line.indexOf('"', q1 + 1) : -1;
-                Hashtable entry = new Hashtable();
-                entry.put("title", q1 >= 0 && q2 > q1 ? line.substring(q1 + 1, q2) : "OpenTTY");
-                entry.put("root", "/");
-                entry.put("init", "/bin/init");
-                cur = entry;
-                entries.addElement(cur);
-            }
-            else if (cur != null) {
-                if (line.equals("}")) { cur = null; continue; }
-                int eq = line.indexOf('=');
-                if (eq > 0) {
-                    String key = line.substring(0, eq).trim(), val = replace(line.substring(eq + 1).trim(), "\"", "");
-                    if (key.equals("root")) { cur.put("root", val); }
-                    else if (key.equals("init")) { cur.put("init", val.length() == 0 ? "/bin/init" : val); }
+        int count = countbootEntries(cfg);
+        if (count == 1) { Hashtable entry = parseBootEntry(cfg); cfg = null; BootEntry(entry); }
+        else if (count > 1) { 
+            bootEntries = new Vector();
+            if (cfg.length() == 0) { }
+
+            String[] lines = split(cfg, '\n');
+            Hashtable cur = null;
+            for (int i = 0; i < lines.length; i++) {
+                String line = lines[i].trim();
+                if (line.length() == 0 || line.startsWith("#")) { continue; }
+
+                if (line.startsWith("set ")) { continue; }
+                else if (line.startsWith("menuentry")) {
+                    int q1 = line.indexOf('"'), q2 = q1 >= 0 ? line.indexOf('"', q1 + 1) : -1;
+                    Hashtable entry = new Hashtable();
+                    entry.put("title", q1 >= 0 && q2 > q1 ? line.substring(q1 + 1, q2) : "OpenTTY");
+                    entry.put("root", "/");
+                    entry.put("init", "/bin/init");
+                    cur = entry;
+                    bootEntries.addElement(cur);
+                }
+                else if (cur != null) {
+                    if (line.equals("}")) { cur = null; continue; }
+                    int eq = line.indexOf('=');
+                    if (eq > 0) {
+                        String key = line.substring(0, eq).trim(), val = replace(line.substring(eq + 1).trim(), "\"", "");
+                        if (key.equals("root")) { cur.put("root", val); }
+                        else if (key.equals("init")) { cur.put("init", val.length() == 0 ? "/bin/init" : val); }
+                    }
                 }
             }
-        }
-        return entries;
-    }
-    public void showBootMenu() {
-        bootList = new List("OpenTTY - Boot", List.IMPLICIT);
-        bootList.addCommand(new Command("Boot", Command.OK, 1));
-        bootList.addCommand(new Command("Manual Boot", Command.ITEM, 2));
-        bootList.addCommand(new Command("Exit", Command.EXIT, 3));
-        bootList.setSelectCommand(List.SELECT_COMMAND);
-        bootList.setCommandListener(this);
+            cfg = null; 
 
-        for (int i = 0; i < bootEntries.size(); i++) {
-            Hashtable e = (Hashtable) bootEntries.elementAt(i);
-            Object title = e.get("title");
-            bootList.append(title != null ? (String) title : ("Entry " + i), null);
-        }
-        display.setCurrent(bootList);
-    }
-    public void showBootManual() {
-        bootManual = new Form("OpenTTY - Manual Boot");
-        bootManual.append(new TextField("Root", "/", 256, TextField.ANY));
-        bootManual.append(new TextField("Init", "/bin/init", 256, TextField.ANY));
-        bootManual.addCommand(new Command("Back", Command.BACK, 1));
-        bootManual.addCommand(new Command("Boot", Command.OK, 2));
-        bootManual.setCommandListener(this);
-        display.setCurrent(bootManual);
-    }
-    public void bootSelect(int index) {
-        if (bootList == null) { return; }
+            List menu = new List("Boot Menu", List.IMPLICIT);
+            menu.addCommand(new Command("Boot", Command.OK, 1));
+            menu.addCommand(new Command("Manual Boot", Command.ITEM, 2));
+            menu.addCommand(new Command("Exit", Command.EXIT, 3));
+            menu.setSelectCommand(List.SELECT_COMMAND);
+            menu.setCommandListener(this);
 
-        if (bootEntries == null || bootEntries.size() == 0) { bootEntry(null); return; }
-        if (index < 0 || index >= bootEntries.size()) { index = 0; }
-        bootEntry(bootEntries.elementAt(index));
-    }
-    public void bootEntry(Object entry) {
-        Hashtable e = entry instanceof Hashtable ? (Hashtable) entry : null;
-        String root = e != null && e.get("root") != null ? (String) e.get("root") : "/";
-        String init = e != null && e.get("init") != null ? (String) e.get("init") : "/bin/init";
-        if (root == null || root.length() == 0) { root = "/"; }
-        if (init == null || init.length() == 0) { init = "/bin/init"; }
-        e = null;
-        entry = null;
-        if (root.equals("/") && init.equals("/bin/init")) { defaultBoot(root, init); }
-        else { bootKernel(root, init); }
-    }
-    public void clearBoot() {
-        if (bootEntries != null) { bootEntries.removeAllElements(); }
-        if (bootList != null) { bootList.deleteAll(); bootList.setCommandListener(null); }
-        if (bootManual != null) { bootManual.deleteAll(); bootManual.setCommandListener(null); }
-        bootEntries = null;
-        bootList = null;
-        bootManual = null;
-        System.gc();
-    }
-    private boolean beginSetup() {
-        boolean user = username.equals(""), pword = passwd().equals("");
-        boolean needHost = read("/etc/hostname", globals).trim().length() == 0;
-        if (needHost && !user && !pword && System.getProperty("opentty.smoke") != null) {
-            String hn = System.getProperty("opentty.hostname");
-            if (hn == null || hn.trim().length() == 0) { hn = "localhost"; }
-            write("/etc/hostname", hn, 0, globals);
-            attributes.put("HOSTNAME", hn);
-            needHost = false;
+            cfg = read("/boot/grub.cfg", globals);
+
+            for (int i = 0; i < bootEntries.size(); i++) {
+                Hashtable e = (Hashtable) bootEntries.elementAt(i);
+                Object title = e.get("title");
+                menu.append(title != null ? (String) title : ("Entry " + i), null);
+            }
+
+            display.setCurrent(menu);
         }
-        if (user || pword) {
-            credForm = new Form("Create account");
-            credForm.append(env(":: Create " + (user && pword ? "your credentials (user and password)" : user ? "an username" : "a password") + " to your account"));
-            if (user) { credForm.append(new TextField("Username", "", 256, TextField.ANY)); }
-            if (pword) { credForm.append(new TextField("Password", "", 256, TextField.ANY | TextField.PASSWORD)); }
-            credForm.addCommand(new Command(needHost ? "Next" : "Finish", Command.OK, 1));
-            credForm.addCommand(new Command("Exit", Command.SCREEN, 2));
-            credForm.setCommandListener(this);
-            display.setCurrent(credForm);
-            return true;
-        } else if (needHost) { showHostnameSetup(false); return true; }
-        return false;
+        else { cfg = null; BootEntry(null); }
     }
-    private void defaultBoot(String root, String init) {
-        if (beginSetup()) { return; }
-        bootKernel(root, init);
-    }
-    private void showHostnameSetup(boolean canBack) {
-        if (hostBox == null) {
-            hostBox = new TextBox("Set up device", "localhost", 32, TextField.ANY);
-            hostBox.addCommand(new Command("Finish", Command.OK, 1));
-            hostBack = new Command("Back", Command.BACK, 2);
-            hostBox.addCommand(new Command("Exit", Command.SCREEN, 3));
-            hostBox.setCommandListener(this);
-        }
-        if (canBack) { hostBox.removeCommand(hostBack); hostBox.addCommand(hostBack); }
-        else { hostBox.removeCommand(hostBack); }
-        display.setCurrent(hostBox);
-        clearBoot();
-    }
-    private void saveHostname() {
-        String value = hostBox == null ? "" : hostBox.getString().trim();
-        if (value.length() == 0) {
-            warn("Hostname", "A device name is required.");
-            display.setCurrent(hostBox);
-            return;
-        }
-        write("/etc/hostname", value, 0, globals);
-        attributes.put("HOSTNAME", value);
-        logged();
-    }
-    private void bootKernel(String root, String init) {
+    public void Boot(String root, String init) {
         try {
             restoreHomeDirs();
             String[] parts = splitArgs(init != null ? init : "");
@@ -243,8 +175,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
             String r = (root == null || root.length() == 0) ? "/" : root;
             chroot = r.equals("/") ? "" : r;
             globals.put("PWD", "/home/"); globals.put("USER", "root"); globals.put("ROOT", r); globals.put("ALIAS", new Hashtable()); userID.put(username, new Integer(1000));
-            // Real host name for `os.getenv("HOSTNAME")` (fetch, uname -n, xterm).
-            attributes.put("HOSTNAME", hostName());
 
             Process proc = new Process(this, "init", program, "root", 0, "1", new StringBuffer(), globals);
 
@@ -259,7 +189,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 display.setCurrent(screen);
                 return;
             }
-            clearBoot();
+            BootClean();
             proc.lua.tokens = proc.lua.tokenize(code);
 
             while (proc.lua.peek().type != 0) { Object res = proc.lua.statement(globals); if (proc.lua.doreturn) { break; } }
@@ -284,25 +214,181 @@ public class OpenTTY extends MIDlet implements CommandListener {
             display.setCurrent(screen);
         }
     }
-    private void afterCredentials() { if (read("/etc/hostname", globals).trim().length() == 0) { showHostnameSetup(credForm != null); } else { logged(); } }
-    private void logged() {
-        Form screen = new Form("OpenTTY " + getAppProperty("MIDlet-Version"));
-        screen.append("OpenTTY setup is complete.\n\nExit and reopen the MIDlet to access the system.");
-        screen.addCommand(new Command("Exit", Command.EXIT, 1));
-        screen.setCommandListener(this);
-        display.setCurrent(screen);
+
+    public void BootEntry(Object entry) {
+        Hashtable e = entry instanceof Hashtable ? (Hashtable) entry : null;
+        String root = e != null && e.get("root") != null ? (String) e.get("root") : "/", init = e != null && e.get("init") != null ? (String) e.get("init") : "/bin/init";
+        if (root == null || root.length() == 0) { root = "/"; }
+        if (init == null || init.length() == 0) { init = "/bin/init"; }
+        e = null;
+        entry = null;
+        Boot(root, init);
     }
-    // | (Graphical Handler)
+    public void BootClean() { if (bootEntries != null) { bootEntries.removeAllElements(); } bootEntries = null; System.gc(); }
+    // |
+    // Graphics
+    public Display display = Display.getDisplay(this);
+    public Displayable previous = null;
+    // |
+    public void commandAction(Command c, Displayable d) {
+        String screen = d.getTitle(), button = c.getLabel();
+
+        if (button.equals("Exit")) { destroyApp(true); }
+        else if (screen.equals("Boot Menu")) {
+            if (c == List.SELECT_COMMAND || button.equals("Boot")) {
+                int sel = ((List) d).getSelectedIndex();
+                if (sel >= 0 && sel < bootEntries.size()) { BootEntry(bootEntries.elementAt(sel)); }
+            }
+            else if (button.equals("Manual Boot")) {
+                Form boot = new Form("Manual Boot");
+                boot.append(new TextField("Root", "/", 256, TextField.ANY));
+                boot.append(new TextField("Init", "/bin/init", 256, TextField.ANY));
+                boot.addCommand(new Command("Back", Command.BACK, 1));
+                boot.addCommand(new Command("Boot", Command.OK, 2));
+                boot.setCommandListener(this);
+                previous = display.getCurrent();
+                display.setCurrent(boot);
+            }
+        }
+        else if (screen.equals("Manual Boot")) {
+            if (button.equals("Back")) { display.setCurrent(previous); }
+            else if (button.equals("Boot")) {
+                String root = ((TextField) ((Form) d).get(0)).getString().trim(), init = ((TextField) ((Form) d).get(1)).getString().trim();
+                if (root.equals("") || init.equals("")) { warn("Manual Boot", "Missing data!"); }
+                else {
+                    Hashtable entry = new Hashtable();
+                    entry.put("root", root); entry.put("init", init);
+                    BootEntry(entry);
+                }
+            }
+        }
+        else if (screen.equals("Credentials")) {
+            int size = ((Form) d).size();
+            if (size == 2) {
+                TextField quest = (TextField) ((Form) d).get(1);
+                String value = quest.getString().trim();
+
+                if (value.equals("")) { warn("Register", "Missing credentails!"); return; }
+                else if (quest.getLabel().equals("Username")) {
+                    if (value.equals("root")) { warn("Register", "Invalid username!"); quest.setString(""); return; }
+                    else { writeRMS("OpenRMS", value.getBytes(), 1); }
+                } 
+                else { writeRMS("OpenRMS", String.valueOf(value.hashCode()).getBytes(), 2); }
+            } else {
+                TextField quest1 = (TextField) ((Form) d).get(1), quest2 = (TextField) ((Form) d).get(2);
+                String user = quest1.getString().trim(), password = quest2.getString().trim();
+
+                if (user.equals("") || password.equals("")) { warn("Register", "Missing credentails!"); return; }
+                else if (user.equals("root")) { warn("Register", "Invalid username!"); quest1.setString(""); return; }
+                else {
+                    writeRMS("OpenRMS", user.getBytes(), 1);
+                    writeRMS("OpenRMS", String.valueOf(password.hashCode()).getBytes(), 2);
+                }
+            }
+
+            if (button.equals("Next")) {
+                Displayable current = display.getCurrent();
+                if (previous != null) { display.setCurrent(previous); } else { DeviceName(true); }
+                previous = current; current = null; 
+                
+            }
+            else if (button.equals("Finish")) { SetupFinished(); }
+        }
+        else if (screen.equals("Device Name")) {
+            if (button.equals("Finish")) {
+                String value = ((TextBox) d).getString().trim();
+                if (value.equals("")) { warn("Setup", "A device name is required."); }
+                else {
+                    write("/etc/hostname", value, 0, globals);
+                    SetupFinished();
+                }
+            }
+            else if (button.equals("Back")) { Displayable current = display.getCurrent(); display.setCurrent(previous); previous = current; current = null; }
+        }
+        else if (screen.equals("Running")) {
+            if (button.equals("Back")) { 
+                if (taskMngrPIDs.size() == 0) { destroyApp(true); }
+                else { display.setCurrent(previous); }
+            } else if (button.equals("Interrupt")) {
+                int sel = taskMngr.getSelectedIndex();
+                if (sel >= 0 && sel < taskMngrPIDs.size()) {
+                    String pid = (String) taskMngrPIDs.elementAt(sel);
+                    int status = sendSignal(pid, "15", taskMngrUID);
+
+                    if (status == 13) { notice("Interrupt", "Operation not permitted"); }
+                    else if (status == 127) { notice("Interrupt", "No such process"); }
+                    else { showTaskManager(taskMngrUID); }
+                }
+            } else if (c == List.SELECT_COMMAND) {
+                int sel = taskMngr.getSelectedIndex();
+                if (sel >= 0 && sel < taskMngrPIDs.size()) {
+                    String pid = (String) taskMngrPIDs.elementAt(sel);
+                    Process p = (Process) sys.get(pid);
+
+                    if (p != null && p.screen != null) {
+                        if (p.uid == taskMngrUID || taskMngrUID == 0) { display.setCurrent(p.screen); }
+                        else { notice("Switch", "Operation not permitted"); }
+                    }
+                }
+            }
+        }
+    }
+
+    public int warn(String title, String message) { if (message == null || message.length() == 0) { return 2; } Alert alert = new Alert(title, message, null, AlertType.WARNING); alert.setTimeout(Alert.FOREVER); display.setCurrent(alert); return 0; }
+
+    public int notice(String title, String message) { return notice(title, message, taskMngr); }
+    public int notice(String title, String message, Displayable next) { if (message == null || message.length() == 0) { return 2; } Alert alert = new Alert(title, message, null, AlertType.WARNING); alert.setTimeout(2000); display.setCurrent(alert, next); return 0; }
+
+    // Kernel
+    // | 
+    public String genpid() { do { lastPID++; } while (lastPID < 1 || sys.containsKey(String.valueOf(lastPID))); return String.valueOf(lastPID); }
+    public String getpid(String name) {for (Enumeration KEYS = sys.keys(); KEYS.hasMoreElements();) { String PID = (String) KEYS.nextElement(); Process process = (Process) sys.get(PID); if (process != null && process.name != null && name != null && name.equals(process.name)) { return PID; } } return null; } 
+
+    public int sendSignal(String pid, String signal, int uid) {
+        if (pid == null) { return 2; }
+
+        Process proc = (Process) sys.get(pid);
+        if (proc == null) { return 127; }
+        if (proc.uid != uid && uid != 0) { return 13; }
+
+        if (!signal.equals("9") && proc.sighandler != null) {
+            try {
+                Vector args = new Vector();
+                args.addElement(signal);
+                ((Lua.LuaFunction) proc.sighandler).call(args);
+            } catch (Throwable e) {
+
+            }
+        }
+
+        if (proc.elf != null) { proc.elf.kill(); }
+        else if (sys.containsKey(pid)) { sys.remove(pid); }
+
+        if (signal.equals("9") && pid.equals("1")) { destroyApp(true); }
+        return 0;
+    }
+
+    public int getCallerUid(Hashtable scope) {
+        try {
+            if (scope != null && scope.containsKey("_UID")) { return Integer.parseInt(String.valueOf(scope.get("_UID"))); }
+            if (scope != null && scope.containsKey("USER")) { int u = getUserID((String) scope.get("USER")); if (u != -1) { return u; } }
+        } catch (Exception e) { }
+        return 1000;
+    }
+    public int getUserID(String user) { return user.equals("root") ? 0 : user.equals(username) ? 1000 : userID.containsKey(user) ? ((Integer) userID.get(user)).intValue() : -1; }
+    public boolean isRootCaller(Hashtable scope) { return getCallerUid(scope) == 0; }
+    public String getUser(int uid) { if (uid == 0) { return "root"; } else if (uid == 1000) { return username; } for (Enumeration keys = sys.keys(); keys.hasMoreElements();) { String user = (String) keys.nextElement(); Integer id = (Integer) userID.get(user); if (id.intValue() == uid) { return user; } } return null; }
     public static Hashtable cloneScope(Hashtable src) {
         Hashtable dst = new Hashtable();
         for (Enumeration e = src.keys(); e.hasMoreElements();) { Object k = e.nextElement(); dst.put(k, src.get(k)); }
         return dst;
     }
-    public void showTaskManager() { showTaskManager(1000); }
-    // `callerUid` is the uid of the Lua/ELF process that asked for the task
-    // manager; it owns the Interrupt permission check.
-    public void showTaskManager(int callerUid) {
-        taskMngrUid = callerUid;
+
+    public List taskMngr = null;
+    private Vector taskMngrPIDs = null;
+    private int taskMngrUID = 1000;
+    public void showTaskManager(int uid) {
+        taskMngrUID = uid;
         if (taskMngr == null) {
             taskMngr = new List("Running", List.IMPLICIT);
             taskMngr.addCommand(new Command("Back", Command.BACK, 1));
@@ -316,142 +402,33 @@ public class OpenTTY extends MIDlet implements CommandListener {
         Displayable current = display.getCurrent();
         if (current != taskMngr) { previous = display.getCurrent(); }
         
-        taskMngrPids = new Vector();
+        taskMngrPIDs = new Vector();
         for (Enumeration keys = sys.keys(); keys.hasMoreElements();) {
             String pid = (String) keys.nextElement();
             Process p = (Process) sys.get(pid);
             if (p != null && p.screen != null) {
                 taskMngr.append((p.screen.getTitle()) + " [" + pid + "]", null);
-                taskMngrPids.addElement(pid);
+                taskMngrPIDs.addElement(pid);
             }
         }
 
         display.setCurrent(taskMngr);
     }
-    // Signal delivery shared by the task manager and the `sendsig` kernel
-    // payload (/bin/kill): a process may only be signalled by its owner or by
-    // root (0 = success, 13 = not permitted, 127 = no such process). SIGKILL
-    // (9) terminates at once; every other signal runs the target's Lua
-    // sighandler first. The handler is called with the signal number as its
-    // only argument, the OpenTTY convention for a kill hook.
-    public int sendSignal(String pid, String signal, int uid) {
-        if (pid == null) { return 2; }
-        Process process = (Process) sys.get(pid);
-        if (process == null) { return 127; }
-        if (process.uid != uid && uid != 0) { return 13; }
-
-        if (!"9".equals(signal) && process.sighandler != null) {
-            try { Vector args = new Vector(); args.addElement(signal); ((Lua.LuaFunction) process.sighandler).call(args); }
-            catch (Throwable e) { }
-        }
-
-        if (process.elf != null) { process.elf.kill(); }
-        else if (sys.containsKey(pid)) { sys.remove(pid); }
-
-        // Killing init is killing the MIDlet.
-        if ("9".equals(signal) && "1".equals(pid)) { destroyApp(true); }
-        return 0;
-    }
-    public void commandAction(Command c, Displayable d) {
-        if (c.getLabel() == "Exit") { destroyApp(true); }
-        else if (d == taskMngr) {
-            if (c.getLabel() == "Back") { if (taskMngrPids.size() == 0) { destroyApp(true); } else if (previous != null) { display.setCurrent(previous); } }
-            else if (c.getLabel() == "Interrupt") {
-                int sel = taskMngr.getSelectedIndex();
-                if (sel >= 0 && sel < taskMngrPids.size()) {
-                    String pid = (String) taskMngrPids.elementAt(sel);
-                    // SIGTERM (15), not SIGKILL (9): the target's own
-                    // sighandler runs first, so it can execute its kill hook.
-                    int status = sendSignal(pid, "15", taskMngrUid);
-
-                    if (status == 13) { notice("Interrupt", "Operation not permitted"); }
-                    else if (status == 127) { notice("Interrupt", "No such process"); }
-                    else { showTaskManager(taskMngrUid); }
-                }
-            }
-            else if (c == List.SELECT_COMMAND) {
-                int sel = taskMngr.getSelectedIndex();
-                if (sel >= 0 && sel < taskMngrPids.size()) {
-                    String pid = (String) taskMngrPids.elementAt(sel);
-                    Process p = (Process) sys.get(pid);
-                    // Attaching to another user's screen would hand over its
-                    // console (commands run with that process' uid), so the
-                    // same owner/root rule as Interrupt applies.
-                    if (p != null && p.screen != null) {
-                        if (p.uid == taskMngrUid || taskMngrUid == 0) { display.setCurrent(p.screen); }
-                        else { notice("Switch", "Operation not permitted"); }
-                    }
-                }
-            }
-        }
-        else if (d == bootList) {
-            if (c == List.SELECT_COMMAND || c.getLabel().equals("Boot")) {
-                int sel = bootList.getSelectedIndex();
-                if (sel >= 0) { bootSelect(sel); }
-            }
-            else if (c.getLabel().equals("Manual Boot")) { showBootManual(); }
-        }
-        else if (d == bootManual) {
-            if (c.getLabel().equals("Back")) { showBootMenu(); }
-            else if (c.getLabel().equals("Boot")) {
-                String root = ((TextField) bootManual.get(0)).getString().trim();
-                String init = ((TextField) bootManual.get(1)).getString().trim();
-                if (root.length() == 0) { root = "/"; }
-                if (init.length() == 0) { init = "/bin/init"; }
-                Hashtable entry = new Hashtable();
-                entry.put("root", root);
-                entry.put("init", init);
-                bootEntry(entry);
-            }
-        }
-        else if (d == hostBox) {
-            if (c.getLabel().equals("Finish")) { saveHostname(); }
-            else if (c.getLabel().equals("Back") && credForm != null) { display.setCurrent(credForm); }
-        }
-        else {
-            int size = ((Form) d).size();
-            if (size == 2) {
-                TextField userquest = (TextField) ((Form) d).get(1);
-                String value = userquest.getString().trim();
-                if (value.equals("")) { warn("Login", "Missing credentials!"); }
-                else if (userquest.getLabel().equals("Username")) {
-                    if (value.equals("root")) { warn("Login", "Invalid username!"); }
-                    else { writeRMS("OpenRMS", value.getBytes(), 1); username = value; afterCredentials(); }
-                }
-                else { writeRMS("OpenRMS", String.valueOf(value.hashCode()).getBytes(), 2); afterCredentials(); }
-            } else {
-                TextField userquest = (TextField) ((Form) d).get(1), pwquest = (TextField) ((Form) d).get(2);
-                
-                String user = userquest.getString().trim(), password = pwquest.getString().trim();
-                if (user.equals("") || password.equals("")) { warn("Login", "Missing credentials!"); }
-                else if (user.equals("root")) { warn("Login", "Invalid username!"); } 
-                else {
-                    writeRMS("OpenRMS", user.getBytes(), 1);
-                    writeRMS("OpenRMS", String.valueOf(password.hashCode()).getBytes(), 2);
-                    username = user; afterCredentials();
-                }
-            }
-        }
-    }
-    // |
-    // Control Thread
+    // | 
     public OpenTTY getInstance() { return this; }
     public String getThreadName(Thread thr) { String name = thr.getName(); String[] generic = { "Thread-0", "Thread-1", "MIDletEventQueue", "main" }; for (int i = 0; i < generic.length; i++) { if (name.equals(generic[i])) { name = "MIDlet"; break; } } return name; }
-    // |
-    public static String passwd() { return loadRMS("OpenRMS", 2); }
-    public static boolean passwd(String query) { return query != null && String.valueOf(query.hashCode()).equals(loadRMS("OpenRMS", 2)); }
-    // |
-    // String Utils
-    // | (Get Command Parts)
+    // Java
+    public int javaClass(String name) { try { Class.forName(name); return 0; } catch (ClassNotFoundException e) { return 3; } } 
+    public String getName() { String s; StringBuffer BUFFER = new StringBuffer(); if ((s = System.getProperty("java.vm.name")) != null) { BUFFER.append(s).append(", ").append(System.getProperty("java.vm.vendor")); if ((s = System.getProperty("java.vm.version")) != null) { BUFFER.append('\n').append(s); } if ((s = System.getProperty("java.vm.specification.name")) != null) { BUFFER.append('\n').append(s); } } else if ((s = System.getProperty("com.ibm.oti.configuration")) != null) { BUFFER.append("J9 VM, IBM (").append(s).append(')'); if ((s = System.getProperty("java.fullversion")) != null) { BUFFER.append("\n\n").append(s); } } else if ((s = System.getProperty("com.oracle.jwc.version")) != null) { BUFFER.append("OJWC v").append(s).append(", Oracle"); } else if (javaClass("com.sun.cldchi.jvm.JVM") == 0) { BUFFER.append("CLDC Hotspot Implementation, Sun"); } else if (javaClass("com.sun.midp.Main") == 0) { BUFFER.append("KVM, Sun (MIDP)"); } else if (javaClass("com.sun.cldc.io.ConsoleOutputStream") == 0) { BUFFER.append("KVM, Sun (CLDC)"); } else if (javaClass("com.jblend.util.SortedVector") == 0) { BUFFER.append("JBlend, Aplix"); } else if (javaClass("com.jbed.io.CharConvUTF8") == 0) { BUFFER.append("Jbed, Esmertec/Myriad Group"); } else if (javaClass("MahoTrans.IJavaObject") == 0) { BUFFER.append("MahoTrans"); } else { BUFFER.append("Unknown"); } return BUFFER.append('\n').toString(); }
+
+
+    // String & Environment
     public String getCommand(String text) { int spaceIndex = text.indexOf(' '); if (spaceIndex == -1) { return text; } else { return text.substring(0, spaceIndex); } }
     public String getArgument(String text) { int spaceIndex = text.indexOf(' '); if (spaceIndex == -1) { return ""; } else { return text.substring(spaceIndex + 1).trim(); } }
-    // | (Modify String)
+    // |
     public String replace(String source, String target, String replacement) { if (target.length() == 0 || source.indexOf(target) < 0) { return source; } StringBuffer result = new StringBuffer(); int start = 0, end; while ((end = source.indexOf(target, start)) >= 0) { result.append(source.substring(start, end)); result.append(replacement); start = end + target.length(); } result.append(source.substring(start)); return result.toString(); }
     public String env(String text, Hashtable scope) { if (scope != null) { text = replace(text, "$PATH", (String) scope.get("PWD")); for (Enumeration keys = scope.keys(); keys.hasMoreElements();) { String key = (String) keys.nextElement(); text = replace(text, "$" + key, (String) scope.get(key)); } } return env(text); }
     public String env(String text) { text = replace(text, "$USER", username); for (Enumeration keys = attributes.keys(); keys.hasMoreElements();) { String key = (String) keys.nextElement(); text = replace(text, "$" + key, (String) attributes.get(key)); } text = replace(text, "$.", "$"); return escape(text); }
-    // | (File contents only get `$VAR` expansion. `escape()` decodes `\n`,
-    // | `\t`, `\\`, ... which corrupts any Lua source read with io.read /
-    // | require (`"a\nb"` became a real newline, `"\\"` a lone backslash).)
     public String envVars(String text) { text = replace(text, "$USER", username); for (Enumeration keys = attributes.keys(); keys.hasMoreElements();) { String key = (String) keys.nextElement(); text = replace(text, "$" + key, (String) attributes.get(key)); } return replace(text, "$.", "$"); }
     public String escape(String text) { if (text.indexOf('\\') < 0 && text.indexOf('.') < 0) { return text; } text = replace(text, "\\n", "\n"); text = replace(text, "\\r", "\r"); text = replace(text, "\\t", "\t"); text = replace(text, "\\b", "\b"); text = replace(text, "\\\\", "\\"); text = replace(text, "\\.", "\\"); return text; }
     public String getCatch(Throwable e) { String message = e.getMessage(); return message == null || message.length() == 0 || message.equals("null") ? e.getClass().getName() : e.getClass().getName() + ": " + message; }
@@ -461,29 +438,10 @@ public class OpenTTY extends MIDlet implements CommandListener {
     // | (Arrays)
     public String[] split(String content, char div) { Vector lines = new Vector(); int start = 0; for (int i = 0; i < content.length(); i++) { if (content.charAt(i) == div) { lines.addElement(content.substring(start, i)); start = i + 1; } } if (start < content.length()) { lines.addElement(content.substring(start)); } String[] result = new String[lines.size()]; lines.copyInto(result); return result; }
     public String[] splitArgs(String input) { Vector result = new Vector(); StringBuffer current = new StringBuffer(); boolean inDoubleQuotes = false, inSingleQuotes = false, escaped = false; for (int i = 0; i < input.length(); i++) { char c = input.charAt(i); if (escaped) { current.append(c); escaped = false; continue; } if (c == '\\') { if (inDoubleQuotes || inSingleQuotes) { escaped = true; } else { current.append(c); } continue; } if (c == '"' && !inSingleQuotes) { inDoubleQuotes = !inDoubleQuotes; current.append(c); continue; } if (c == '\'' && !inDoubleQuotes) { inSingleQuotes = !inSingleQuotes; current.append(c); continue; } if (c == ' ' && !inDoubleQuotes && !inSingleQuotes) { if (current.length() > 0) { result.addElement(current.toString()); current.setLength(0); } continue; } current.append(c); } if (current.length() > 0) { result.addElement(current.toString()); } String[] array = new String[result.size()]; for (int i = 0; i < result.size(); i++) { array[i] = getpattern((String) result.elementAt(i)); } return array; }
-    // |
-    // | (Generators)
-    // Sequential PID allocation: each process gets the last PID + 1. init is
-    // PID 1, so the first guest process starts at 2 (or at 3 when the embedded
-    // MIDPlay host already owns PID 2).
-    public String genpid() {
-        do { lastPid++; } while (lastPid < 1 || sys.containsKey(String.valueOf(lastPid)));
-        return String.valueOf(lastPid);
-    }
-    // | (User Manager)
-    public int getUserID(String user) { return user.equals("root") ? 0 : user.equals(username) ? 1000 : userID.containsKey(user) ? ((Integer) userID.get(user)).intValue() : -1; }
-    public String getUser(int uid) { if (uid == 0) { return "root"; } else if (uid == 1000) { return username; } for (Enumeration keys = sys.keys(); keys.hasMoreElements();) { String user = (String) keys.nextElement(); Integer id = (Integer) userID.get(user); if (id.intValue() == uid) { return user; } } return null; }
-    // | (Trackers)
-    public String getpid(String name) { for (Enumeration KEYS = sys.keys(); KEYS.hasMoreElements();) { String PID = (String) KEYS.nextElement(); Process process = (Process) sys.get(PID); if (process != null && process.name != null && name != null && name.equals(process.name)) { return PID; } } return null; } 
-    // |
-    // | -=-=-=-=-=-=-=-=-=-=-
-    // | (Window-Based Interfaces)
-    public int warn(String title, String message) { if (message == null || message.length() == 0) { return 2; } Alert alert = new Alert(title, message, null, AlertType.WARNING); alert.setTimeout(Alert.FOREVER); display.setCurrent(alert); return 0; }
-    // Short alert that returns to `next` by itself (warn() stays up forever
-    // and would strand the task manager's selection).
-    public int notice(String title, String message) { return notice(title, message, taskMngr); }
-    public int notice(String title, String message, Displayable next) { if (message == null || message.length() == 0) { return 2; } Alert alert = new Alert(title, message, null, AlertType.WARNING); alert.setTimeout(2000); display.setCurrent(alert, next); return 0; }
-    // |
+    
+
+    // FileSystem
+    // | Print
     public void print(String message, Object stdout) { print(message, stdout, 1000, globals, true); }
     public void print(String message, Object stdout, int id, Hashtable scope) { print(message, stdout, id, scope, true); }
     public void print(String message, Object stdout, int id, Hashtable scope, boolean newLine) {
@@ -494,114 +452,10 @@ public class OpenTTY extends MIDlet implements CommandListener {
         else if (stdout instanceof String) { String current = read((String) stdout, scope); write((String) stdout, (current == null || current.length() == 0 ? "" : current + separator) + message, 1000, scope); }
         else if (stdout instanceof OutputStream) { try { ((OutputStream) stdout).write((message + separator).getBytes()); ((OutputStream) stdout).flush(); } catch (Exception e) { } }
     }
-    // |
-    // | -=-=-=-=-=-=-=-=-=-=-
-    // API 003 - File System
-    // | (Read) 
-    public InputStream getInputStream(String filename, Hashtable scope) throws Exception {
-        if ((filename = redirect(solvepath(filename, scope))).startsWith("/home/")) {
-            // Direct children of /home are plain record stores (that is what
-            // `ls /home` lists); anything inside a /home folder lives in the
-            // paged VFS stores, because a record store name cannot hold '/'.
-            if (!isHomeRootEntry(filename)) {
-                byte[] page = readVfsFile(filename);
-                return page == null ? null : new ByteArrayInputStream(page);
-            }
-
-            RecordStore rs = null;
-            try {
-                rs = RecordStore.openRecordStore(filename.substring(6), false);
-                if (rs.getNumRecords() > 0) { return new ByteArrayInputStream(rs.getRecord(1)); }
-            } finally { if (rs != null) { rs.closeRecordStore(); } }
-
-            return null;
-        } 
-        else if (filename.startsWith("/mnt/")) { return ((FileConnection) Connector.open("file:///" + filename.substring(5), Connector.READ)).openInputStream(); } 
-        else if (filename.startsWith("/tmp/")) { return tmp.containsKey(filename = filename.substring(5)) ? new ByteArrayInputStream((byte[]) tmp.get(filename)) : null; } 
-        else {
-            if (filename.startsWith("/dev/")) {
-                filename = filename.substring(5);
-                String content = filename.equals("random") ? String.valueOf(random.nextInt(256)) : filename.equals("stdin") ? "" : filename.equals("stdout") ? "" : filename.equals("null") ? "\r" : filename.equals("zero") ? "\0" : null;
-                if (content != null) { return new ByteArrayInputStream(content.getBytes("UTF-8")); }
-
-                filename = "/dev/" + filename;
-            }
-            else if (filename.startsWith("/bin/") || filename.startsWith("/etc/") || filename.startsWith("/lib/") || filename.startsWith("/root/") || filename.startsWith("/boot/")) {
-                if (filename.startsWith("/root/") && !isRootCaller(scope)) { return null; }
-                String full = filename;
-                int slash = filename.lastIndexOf('/');
-                String dir = slash < 0 ? filename : filename.substring(0, slash + 1);
-                String name = slash < 0 ? filename : filename.substring(slash + 1);
-                if (vfsDirIndex(dir) != -1) {
-                    byte[] content = readVfsFile(full);
-                    if (content != null) { return new ByteArrayInputStream(content); }
-                }
-                filename = full;
-            }
-            else if (filename.startsWith("/proc/")) {
-                String content = readProc(filename, getCallerUid(scope));
-                if (content != null) { return new ByteArrayInputStream(content.getBytes("UTF-8")); }
-                filename = "/proc/" + filename.substring(6);
-            }
-
-            InputStream is = getClass().getResourceAsStream(filename);
-            return is;
-        }
-    }
-    public Image readImg(String filename, Hashtable scope) { try { InputStream is = getInputStream(filename, scope); Image img = Image.createImage(is); is.close(); return img; } catch (Exception e) { return Image.createImage(16, 16); } }
-    // Host name reported by fetch, the xterm prompt and gethostname(): a name the
-    // user set in /etc/hostname wins, otherwise the real machine name published
-    // by the desktop shim (-Dopentty.hostname), otherwise the seed "localhost"
-    // (a phone has no host name of its own).
-    public String hostName() { return hostName(globals); }
-    public String hostName(Hashtable scope) {
-        String name = read("/etc/hostname", scope);
-        name = name == null ? "" : name.trim();
-        if (name.length() > 0 && !name.equals("localhost")) { return name; }
-        String real = System.getProperty("opentty.hostname");
-        if (real != null && real.length() > 0) { return real; }
-        return name.length() > 0 ? name : "localhost";
-    }
-    public String read(String filename, Hashtable scope) {
-        try {
-            InputStream is = getInputStream(filename, scope);
-            if (is == null) { return ""; }
-            
-            InputStreamReader reader = new InputStreamReader(is, "UTF-8");
-            StringBuffer sb = new StringBuffer();
-            int ch;
-            while ((ch = reader.read()) != -1) { sb.append((char) ch); }
-            reader.close();
-            is.close();
-            
-            return filename.startsWith("/home/") ? sb.toString() : envVars(sb.toString());
-        } catch (Exception e) { return ""; }
-    }
-    public String read(InputStream in, int chunkSize, boolean consume) {
-        try {
-            if (in == null) { return ""; }
-            // A negative chunk size means "read the whole stream": /bin/lua and
-            // the lua runtime use io.read(handle, -1) for that.
-            if (chunkSize < 0) { consume = true; }
-            if (consume) {
-                InputStreamReader reader = new InputStreamReader(in, "UTF-8");
-                StringBuffer sb = new StringBuffer();
-                int ch;
-                while ((ch = reader.read()) != -1) { sb.append((char) ch); }
-                reader.close();
-                
-                return sb.toString();
-            } else {
-                byte[] buffer = new byte[chunkSize];
-                int bytesRead = in.read(buffer, 0, chunkSize);
-                if (bytesRead == -1) { return ""; }
-
-                return new String(buffer, 0, bytesRead, "UTF-8");
-            }
-        } catch (Exception e) { return ""; }
-    }
+    // | RMS Basic
     public static String loadRMS(String filename, int index) { String result = ""; RecordStore RMS = null; try { RMS = RecordStore.openRecordStore(filename, true); if (RMS.getNumRecords() >= index) { byte[] data = RMS.getRecord(index); if (data != null) { result = new String(data); } } } catch (RecordStoreException e) { } try { if (RMS != null) { RMS.closeRecordStore(); } } catch (RecordStoreException e) { } return result; }
-    // | (Write)
+    public int writeRMS(String filename, byte[] data, int index) { try { RecordStore CONN = RecordStore.openRecordStore(filename, true); while (CONN.getNumRecords() < index) { CONN.addRecord("".getBytes(), 0, 0); } CONN.setRecord(index, data, 0, data.length); if (CONN != null) { CONN.closeRecordStore(); } } catch (Exception e) { return 1; } return 0; }
+    // | Write
     public int write(String filename, String data, int id, Hashtable scope) { return write(filename, data.getBytes(), id, scope); }
     public int write(String filename, byte[] data, int id, Hashtable scope) {
         if ((filename = redirect(solvepath(filename, scope))) == null || filename.length() == 0) { return 2; } 
@@ -611,8 +465,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
             if (rel.length() == 0 || rel.endsWith("/")) { return 2; }
 
             if (rel.indexOf('/') < 0) {
-                // A folder is an empty record store: writing into it would turn
-                // the marker into a file.
                 if (homeStoreIsDirectory(rel)) { return 21; }
                 return writeRMS(rel, data, 1);
             }
@@ -642,7 +494,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
         
         return 0; 
     }
-    public int writeRMS(String filename, byte[] data, int index) { try { RecordStore CONN = RecordStore.openRecordStore(filename, true); while (CONN.getNumRecords() < index) { CONN.addRecord("".getBytes(), 0, 0); } CONN.setRecord(index, data, 0, data.length); if (CONN != null) { CONN.closeRecordStore(); } } catch (Exception e) { return 1; } return 0; }
     public int deleteFile(String filename, int id, Hashtable scope) { 
         if ((filename = redirect(solvepath(filename, scope))) == null || filename.length() == 0) { return 2; } 
         else if (filename.startsWith("/home/")) { 
@@ -709,11 +560,234 @@ public class OpenTTY extends MIDlet implements CommandListener {
         
         return 0; 
     }
-    // | (VFS Store Index)
-    private static final int VFS_HASH_MOD = 97, VFS_RESERVED = 9;
-    private static final int VFS_INDEX_RECORD = 3;
+    // | Read
+    public InputStream getInputStream(String filename, Hashtable scope) throws Exception {
+        if ((filename = redirect(solvepath(filename, scope))).startsWith("/home/")) {
+            // Direct children of /home are plain record stores (that is what
+            // `ls /home` lists); anything inside a /home folder lives in the
+            // paged VFS stores, because a record store name cannot hold '/'.
+            if (!isHomeRootEntry(filename)) {
+                byte[] page = readVfsFile(filename);
+                return page == null ? null : new ByteArrayInputStream(page);
+            }
+
+            RecordStore rs = null;
+            try {
+                rs = RecordStore.openRecordStore(filename.substring(6), false);
+                if (rs.getNumRecords() > 0) { return new ByteArrayInputStream(rs.getRecord(1)); }
+            } finally { if (rs != null) { rs.closeRecordStore(); } }
+
+            return null;
+        } 
+        else if (filename.startsWith("/mnt/")) { return ((FileConnection) Connector.open("file:///" + filename.substring(5), Connector.READ)).openInputStream(); } 
+        else if (filename.startsWith("/tmp/")) { return tmp.containsKey(filename = filename.substring(5)) ? new ByteArrayInputStream((byte[]) tmp.get(filename)) : null; } 
+        else {
+            if (filename.startsWith("/dev/")) {
+                filename = filename.substring(5);
+                String content = filename.equals("random") ? String.valueOf(random.nextInt(256)) : filename.equals("stdin") ? "" : filename.equals("stdout") ? "" : filename.equals("null") ? "\r" : filename.equals("zero") ? "\0" : null;
+                if (content != null) { return new ByteArrayInputStream(content.getBytes("UTF-8")); }
+
+                filename = "/dev/" + filename;
+            }
+            else if (filename.startsWith("/bin/") || filename.startsWith("/etc/") || filename.startsWith("/lib/") || filename.startsWith("/root/") || filename.startsWith("/boot/")) {
+                if (filename.startsWith("/root/") && !isRootCaller(scope)) { return null; }
+                String full = filename;
+                int slash = filename.lastIndexOf('/');
+                String dir = slash < 0 ? filename : filename.substring(0, slash + 1);
+                String name = slash < 0 ? filename : filename.substring(slash + 1);
+                if (vfsDirIndex(dir) != -1) {
+                    byte[] content = readVfsFile(full);
+                    if (content != null) { return new ByteArrayInputStream(content); }
+                }
+                filename = full;
+            }
+            else if (filename.startsWith("/proc/")) {
+                String content = readProc(filename, getCallerUid(scope));
+                if (content != null) { return new ByteArrayInputStream(content.getBytes("UTF-8")); }
+                filename = "/proc/" + filename.substring(6);
+            }
+
+            InputStream is = getClass().getResourceAsStream(filename);
+            return is;
+        }
+    }
+    public Image readImg(String filename, Hashtable scope) { try { InputStream is = getInputStream(filename, scope); Image img = Image.createImage(is); is.close(); return img; } catch (Exception e) { return Image.createImage(16, 16); } }
+    
+
+    public String read(String filename, Hashtable scope) {
+        try {
+            InputStream is = getInputStream(filename, scope);
+            if (is == null) { return ""; }
+            
+            InputStreamReader reader = new InputStreamReader(is, "UTF-8");
+            StringBuffer sb = new StringBuffer();
+            int ch;
+            while ((ch = reader.read()) != -1) { sb.append((char) ch); }
+            reader.close();
+            is.close();
+            
+            return filename.startsWith("/home/") ? sb.toString() : envVars(sb.toString());
+        } catch (Exception e) { return ""; }
+    }
+    public String read(InputStream in, int chunkSize, boolean consume) {
+        try {
+            if (in == null) { return ""; }
+            // A negative chunk size means "read the whole stream": /bin/lua and
+            // the lua runtime use io.read(handle, -1) for that.
+            if (chunkSize < 0) { consume = true; }
+            if (consume) {
+                InputStreamReader reader = new InputStreamReader(in, "UTF-8");
+                StringBuffer sb = new StringBuffer();
+                int ch;
+                while ((ch = reader.read()) != -1) { sb.append((char) ch); }
+                reader.close();
+                
+                return sb.toString();
+            } else {
+                byte[] buffer = new byte[chunkSize];
+                int bytesRead = in.read(buffer, 0, chunkSize);
+                if (bytesRead == -1) { return ""; }
+
+                return new String(buffer, 0, bytesRead, "UTF-8");
+            }
+        } catch (Exception e) { return ""; }
+    }   
+    // |
+    // |
+    public String joinpath(String file, Hashtable scope) {
+        String pwd = scope.containsKey("PWD") ? (String) scope.get("PWD") : "/";
+    
+        if (file.startsWith("/")) { return file; }
+        
+        String fullPath = pwd + file;
+
+        Vector components = new Vector();
+        String[] parts = split(fullPath, '/');
+        
+        for (int i = 0; i < parts.length; i++) {
+            String part = parts[i];
+            
+            if (part.equals(".")) {
+                continue;
+            } else if (part.equals("..")) {
+                if (components.size() > 0) {
+                    if (!components.lastElement().equals("")) {
+                        components.removeElementAt(components.size() - 1);
+                    }
+                }
+            } else {
+                components.addElement(part);
+            }
+        }
+
+        if (components.size() == 0) { return "/"; }
+        StringBuffer result = new StringBuffer();
+
+        for (int i = 0; i < components.size(); i++) {
+            String comp = (String) components.elementAt(i);
+            if (i == 0 && comp.equals("")) { result.append("/"); } 
+            else if (i > 0 || !comp.equals("")) {
+                result.append(comp);
+                if (i < components.size() - 1) { result.append("/"); }
+            }
+        }
+
+        if (fullPath.endsWith("/") && !result.toString().endsWith("/")) {
+            result.append("/");
+        }
+        
+        return result.toString();
+    }
+    public String solvepath(String path, Hashtable scope) { 
+        String root = scope.containsKey("ROOT") ? (String) scope.get("ROOT") : "";
+
+        if (path == null) { return "/"; }
+        else if (root.equals("/") || path.startsWith("/dev/") || path.startsWith("/mnt/") || path.startsWith("/proc/") || path.startsWith("/tmp/") || path.startsWith("/boot/") || path.equals("/boot")) { return path; }
+        else if (path.startsWith("/")) { return root.endsWith("/") ? (root.length() > 1 ? root + path.substring(1) : root) : root + path; } return path;
+    }
+    public String redirect(String path) {
+        if (path == null || path.length() == 0 || chroot == null || chroot.length() == 0) { return path; }
+        if (path.equals(chroot) || path.startsWith(chroot + "/")) { return path; }
+        if (path.equals("/boot") || path.startsWith("/boot/") || path.equals("/proc") || path.startsWith("/proc/") || path.equals("/tmp") || path.startsWith("/tmp/") || path.equals("/mnt") || path.startsWith("/mnt/") || path.equals("/dev") || path.startsWith("/dev/")) { return path; }
+        String base = chroot.endsWith("/") ? chroot : chroot + "/";
+        if (path.equals("/")) { return base; }
+        return base + path.substring(1);
+    }
+    // |
+    // | Base64 Utils
+    public String encodeBase64(byte[] data) {
+        String base64Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        StringBuffer result = new StringBuffer();
+        
+        for (int i = 0; i < data.length; i += 3) {
+            int b1 = data[i] & 0xFF;
+            int b2 = (i + 1 < data.length) ? data[i + 1] & 0xFF : 0;
+            int b3 = (i + 2 < data.length) ? data[i + 2] & 0xFF : 0;
+            
+            int triple = (b1 << 16) | (b2 << 8) | b3;
+            
+            result.append(base64Chars.charAt((triple >> 18) & 0x3F));
+            result.append(base64Chars.charAt((triple >> 12) & 0x3F));
+            
+            if (i + 1 < data.length) { result.append(base64Chars.charAt((triple >> 6) & 0x3F)); } else { result.append('='); }
+            if (i + 2 < data.length) { result.append(base64Chars.charAt(triple & 0x3F)); } else { result.append('='); }
+        }
+        
+        return result.toString();
+    }
+    public byte[] decodeBase64(String data) {
+        String base64Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        
+        StringBuffer clean = new StringBuffer();
+        for (int i = 0; i < data.length(); i++) {
+            char c = data.charAt(i);
+            if (c != '\n' && c != '\r' && c != ' ' && c != '\t') {
+                clean.append(c);
+            }
+        }
+        data = clean.toString();
+        
+        if (data.length() % 4 != 0) { return null; }
+        
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        
+        for (int i = 0; i < data.length(); i += 4) {
+            int[] sextets = new int[4];
+            int padding = 0;
+            
+            for (int j = 0; j < 4; j++) {
+                char c = data.charAt(i + j);
+                if (c == '=') { 
+                    padding++; 
+                    sextets[j] = 0; 
+                } else { 
+                    sextets[j] = base64Chars.indexOf(c); 
+                    if (sextets[j] < 0) { 
+                        return null; 
+                    } 
+                }
+            }
+            
+            int triple = (sextets[0] << 18) | (sextets[1] << 12) | (sextets[2] << 6) | sextets[3];
+            
+            baos.write((triple >> 16) & 0xFF);
+            if (padding < 2) { baos.write((triple >> 8) & 0xFF); }
+            if (padding < 1) { baos.write(triple & 0xFF); }
+        }
+        
+        return baos.toByteArray();
+    }
+    // | 
+    public boolean isPureText(byte[] data) { int textCount = 0, sampleSize = Math.min(data.length, 100); for (int i = 0; i < sampleSize; i++) { byte b = data[i]; if ((b >= 32 && b <= 126) || b == 9 || b == 10 || b == 13) { textCount++; } } return (textCount * 100) > (sampleSize * 95); }
+
+    
+
+    public static Hashtable vfsFiles = new Hashtable();
+    private static final int VFS_INDEX_RECORD = 3, VFS_HASH_MOD = 97, VFS_RESERVED = 9;
     private static final String VFS_STORE_PREFIX = "OpenRMS-", VFS_PROTECTED_RECORD = "System file not modify";
     private int vfsWriteStore = 2;
+    private boolean vfsReady = false;
+
     public int vfsDirIndex(String dir) {
         while (dir.length() > 1 && dir.endsWith("/")) { dir = dir.substring(0, dir.length() - 1); }
         if (dir.equals("/bin")) { return 3; }
@@ -1039,18 +1113,12 @@ public class OpenTTY extends MIDlet implements CommandListener {
             }
         } catch (Exception e) { }
     }
-    public boolean isRootCaller(Hashtable scope) { return getCallerUid(scope) == 0; }
+    
     // The scope keeps the real numeric uid under "_UID" (set by the Lua
     // interpreter whenever a process/uid is created or changed). "USER" stays
     // the login name for whoami/labels, but permission checks must follow the
     // uid: a shell started as root but named "lima" must still read /proc/1.
-    public int getCallerUid(Hashtable scope) {
-        try {
-            if (scope != null && scope.containsKey("_UID")) { return Integer.parseInt(String.valueOf(scope.get("_UID"))); }
-            if (scope != null && scope.containsKey("USER")) { int u = getUserID((String) scope.get("USER")); if (u != -1) { return u; } }
-        } catch (Exception e) { }
-        return 1000;
-    }
+    
     // | (/proc virtual filesystem)
     public String[] procFiles() { return new String[] { "cpuinfo", "meminfo", "uptime", "version" }; }
     public Vector procEntries(int uid) {
@@ -1102,150 +1170,8 @@ public class OpenTTY extends MIDlet implements CommandListener {
         else if (file.equals("stat")) { return p.pid + " (" + (p.name != null ? p.name : "") + ") R " + (p.pid.equals("1") ? "0" : "1") + " " + p.uid + " " + p.uid + " 0 0 0 0 " + s + " 0 0 " + s + " 0 0 20"; }
         return null;
     }
-    // | (Normalize Path)
-    public String joinpath(String file, Hashtable scope) {
-        String pwd = scope.containsKey("PWD") ? (String) scope.get("PWD") : "/";
-    
-        if (file.startsWith("/")) { return file; }
-        
-        String fullPath = pwd + file;
-
-        Vector components = new Vector();
-        String[] parts = split(fullPath, '/');
-        
-        for (int i = 0; i < parts.length; i++) {
-            String part = parts[i];
-            
-            if (part.equals(".")) {
-                continue;
-            } else if (part.equals("..")) {
-                if (components.size() > 0) {
-                    if (!components.lastElement().equals("")) {
-                        components.removeElementAt(components.size() - 1);
-                    }
-                }
-            } else {
-                components.addElement(part);
-            }
-        }
-
-        if (components.size() == 0) { return "/"; }
-        StringBuffer result = new StringBuffer();
-
-        for (int i = 0; i < components.size(); i++) {
-            String comp = (String) components.elementAt(i);
-            if (i == 0 && comp.equals("")) { result.append("/"); } 
-            else if (i > 0 || !comp.equals("")) {
-                result.append(comp);
-                if (i < components.size() - 1) { result.append("/"); }
-            }
-        }
-
-        if (fullPath.endsWith("/") && !result.toString().endsWith("/")) {
-            result.append("/");
-        }
-        
-        return result.toString();
-    }
-    public String solvepath(String path, Hashtable scope) { 
-        String root = scope.containsKey("ROOT") ? (String) scope.get("ROOT") : "";
-
-        if (path == null) { return "/"; }
-        else if (root.equals("/") || path.startsWith("/dev/") || path.startsWith("/mnt/") || path.startsWith("/proc/") || path.startsWith("/tmp/") || path.startsWith("/boot/") || path.equals("/boot")) { return path; }
-        else if (path.startsWith("/")) { return root.endsWith("/") ? (root.length() > 1 ? root + path.substring(1) : root) : root + path; } return path;
-    }
-    public String redirect(String path) {
-        if (path == null || path.length() == 0 || chroot == null || chroot.length() == 0) { return path; }
-        if (path.equals(chroot) || path.startsWith(chroot + "/")) { return path; }
-        if (path.equals("/boot") || path.startsWith("/boot/") || path.equals("/proc") || path.startsWith("/proc/") || path.equals("/tmp") || path.startsWith("/tmp/") || path.equals("/mnt") || path.startsWith("/mnt/") || path.equals("/dev") || path.startsWith("/dev/")) { return path; }
-        String base = chroot.endsWith("/") ? chroot : chroot + "/";
-        if (path.equals("/")) { return base; }
-        return base + path.substring(1);
-    }
-    // | (Base64)
-    public String encodeBase64(byte[] data) {
-        String base64Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        StringBuffer result = new StringBuffer();
-        
-        for (int i = 0; i < data.length; i += 3) {
-            int b1 = data[i] & 0xFF;
-            int b2 = (i + 1 < data.length) ? data[i + 1] & 0xFF : 0;
-            int b3 = (i + 2 < data.length) ? data[i + 2] & 0xFF : 0;
-            
-            int triple = (b1 << 16) | (b2 << 8) | b3;
-            
-            result.append(base64Chars.charAt((triple >> 18) & 0x3F));
-            result.append(base64Chars.charAt((triple >> 12) & 0x3F));
-            
-            if (i + 1 < data.length) { result.append(base64Chars.charAt((triple >> 6) & 0x3F)); } else { result.append('='); }
-            if (i + 2 < data.length) { result.append(base64Chars.charAt(triple & 0x3F)); } else { result.append('='); }
-        }
-        
-        return result.toString();
-    }
-    public byte[] decodeBase64(String data) {
-        String base64Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-        
-        StringBuffer clean = new StringBuffer();
-        for (int i = 0; i < data.length(); i++) {
-            char c = data.charAt(i);
-            if (c != '\n' && c != '\r' && c != ' ' && c != '\t') {
-                clean.append(c);
-            }
-        }
-        data = clean.toString();
-        
-        if (data.length() % 4 != 0) { return null; }
-        
-        ByteArrayOutputStream baos = new ByteArrayOutputStream();
-        
-        for (int i = 0; i < data.length(); i += 4) {
-            int[] sextets = new int[4];
-            int padding = 0;
-            
-            for (int j = 0; j < 4; j++) {
-                char c = data.charAt(i + j);
-                if (c == '=') { 
-                    padding++; 
-                    sextets[j] = 0; 
-                } else { 
-                    sextets[j] = base64Chars.indexOf(c); 
-                    if (sextets[j] < 0) { 
-                        return null; 
-                    } 
-                }
-            }
-            
-            int triple = (sextets[0] << 18) | (sextets[1] << 12) | (sextets[2] << 6) | sextets[3];
-            
-            baos.write((triple >> 16) & 0xFF);
-            if (padding < 2) { baos.write((triple >> 8) & 0xFF); }
-            if (padding < 1) { baos.write(triple & 0xFF); }
-        }
-        
-        return baos.toByteArray();
-    }
-    // |
-    public boolean isPureText(byte[] data) {
-        int textCount = 0;
-        int sampleSize = Math.min(data.length, 100);
-        
-        for (int i = 0; i < sampleSize; i++) {
-            byte b = data[i];
-            if ((b >= 32 && b <= 126) || b == 9 || b == 10 || b == 13) {
-                textCount++;
-            }
-        }
-        
-        return (textCount * 100) > (sampleSize * 95);
-    }    
-    // |
-    // | -=-=-=-=-=-=-=-=-=-=-
-    // Java Virtual Machine
-    public int javaClass(String name) { try { Class.forName(name); return 0; } catch (ClassNotFoundException e) { return 3; } } 
-    public String getName() { String s; StringBuffer BUFFER = new StringBuffer(); if ((s = System.getProperty("java.vm.name")) != null) { BUFFER.append(s).append(", ").append(System.getProperty("java.vm.vendor")); if ((s = System.getProperty("java.vm.version")) != null) { BUFFER.append('\n').append(s); } if ((s = System.getProperty("java.vm.specification.name")) != null) { BUFFER.append('\n').append(s); } } else if ((s = System.getProperty("com.ibm.oti.configuration")) != null) { BUFFER.append("J9 VM, IBM (").append(s).append(')'); if ((s = System.getProperty("java.fullversion")) != null) { BUFFER.append("\n\n").append(s); } } else if ((s = System.getProperty("com.oracle.jwc.version")) != null) { BUFFER.append("OJWC v").append(s).append(", Oracle"); } else if (javaClass("com.sun.cldchi.jvm.JVM") == 0) { BUFFER.append("CLDC Hotspot Implementation, Sun"); } else if (javaClass("com.sun.midp.Main") == 0) { BUFFER.append("KVM, Sun (MIDP)"); } else if (javaClass("com.sun.cldc.io.ConsoleOutputStream") == 0) { BUFFER.append("KVM, Sun (CLDC)"); } else if (javaClass("com.jblend.util.SortedVector") == 0) { BUFFER.append("JBlend, Aplix"); } else if (javaClass("com.jbed.io.CharConvUTF8") == 0) { BUFFER.append("Jbed, Esmertec/Myriad Group"); } else if (javaClass("MahoTrans.IJavaObject") == 0) { BUFFER.append("MahoTrans"); } else { BUFFER.append("Unknown"); } return BUFFER.append('\n').toString(); }
 }
-// | 
+// |
 // Process
 class Process {
     private OpenTTY midlet = null;
@@ -1257,7 +1183,7 @@ class Process {
     public boolean exited = false;
 
     public static final int MIN_PRIORITY = 0, DEFAULT_PRIORITY = 10, MAX_PRIORITY = 20;
-  
+
     public Object stdout, stderr;
     public Object handler = null, sighandler = null;
     public Displayable screen = null;
@@ -1267,7 +1193,6 @@ class Process {
     public Process(OpenTTY midlet, String name, String command, String owner, int uid, String pid, Object stdout, Hashtable scope) { this.lua = new Lua(midlet, uid, pid, this, stdout, scope); this.name = name; this.owner = owner; this.uid = uid; this.pid = pid; this.stdout = stdout; this.stderr = stdout; this.scope = scope; this.startTime = System.currentTimeMillis(); }
     public Process(OpenTTY midlet, String name, String command, String owner, int uid, String pid, Object stdout, Hashtable args, Hashtable scope) { this.midlet = midlet; this.elfArgs = args; this.name = name; this.owner = owner; this.uid = uid; this.pid = pid; this.stdout = stdout; this.stderr = stdout; this.scope = scope; this.startTime = System.currentTimeMillis(); }
 
-    // ELF owns a 1 MB guest memory buffer, so do not allocate it for Lua processes.
     public ELF getELF() { if (elf == null) { elf = new ELF(midlet, elfArgs, stdout, scope, uid, pid, this); } return elf; }
 
     public String toString() { return "{ name=" + name + ", owner=" + owner + ", uid=" + uid + ", pid=" + pid + ", ppid=" + parentPid + ", " + (lua != null ? "lua=" + lua + ", " : elf != null ? "elf=" + elf + ", " : "") + (handler != null ? "handler=" + handler + ", " : "") + "priority=" + priority + ", scope=" + scope + ", db=" + db + " }"; }
