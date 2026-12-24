@@ -222,7 +222,7 @@ if ($state !== null) {
     $url = 'https://www.youtube.com/results?search_query=' . rawurlencode($query);
     if ($region !== '') { $url .= '&gl=' . $region; }
     $html = yt_fetch($url);
-    if ($html !== null && preg_match('/var ytInitialData = (\{.*?\});<\/script>/s', $html, $m)) {
+    if ($html !== null && preg_match('/ytInitialData\s*=\s*(\{.*?\});\s*<\/script>/s', $html, $m)) {
         $data = json_decode($m[1], true);
         if (is_array($data)) { yt_collect($data, $rows, $nextToken); }
     }
