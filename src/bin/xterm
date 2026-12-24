@@ -13,13 +13,10 @@ os.setproc("screen", xterm)
 
 io.setstdout(stdout)
 io.stdin = stdin
-
--- The real host name comes from the runtime (HOSTNAME env, seeded from
--- /etc/hostname or the machine name); fall back to the file for old kernels.
+ 
 local scope = os.scope()
-local hostname = os.getenv("HOSTNAME")
-if hostname == nil or hostname == "" then hostname = string.trim(io.read("/etc/hostname") or "") end
-if hostname == nil or hostname == "" then hostname = "localhost" end
+local hostname = string.trim(io.read("/etc/hostname") or "localhost")
+local previous = ""
 
 io.write(string.env(io.read("/etc/motd")))
 pcall(io.popen, "/home/.initrc")
@@ -35,7 +32,13 @@ graphics.addCommand(xterm, switchCmd)
 graphics.handler(xterm, {
     [run] = function(command)
         if command ~= "" then
+            if command == "!!" then
+                graphics.SetText(stdin, previous)
+                return
+            end
+
             graphics.SetText(stdin, "")
+            previous = command
             local ok, msg = pcall(os.execute, command)
             if not ok then
                 print(tostring(msg))
