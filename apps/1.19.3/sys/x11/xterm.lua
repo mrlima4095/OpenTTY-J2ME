@@ -11,12 +11,14 @@ os.setproc("name", "xterm")
 os.setproc("stdout", stdout)
 os.setproc("screen", xterm)
 
-io.stdout = stdout
+io.setstdout(stdout)
 io.stdin = stdin
+ 
+local scope = os.scope()
+local hostname = string.trim(io.read("/etc/hostname") or "localhost")
+local previous = ""
 
-local scope, hostname = os.scope(), io.read("/etc/hostname")
-
-print(string.env(io.read("/etc/motd")))
+io.write(string.env(io.read("/etc/motd")))
 pcall(io.popen, "/home/.initrc")
 
 local function label() graphics.SetLabel(stdin, "[" .. scope["USER"] .. "@" .. hostname .. " " .. os.getcwd() .. "] " .. (os.getuid() == 0 and "#" or "$")) end
@@ -30,7 +32,13 @@ graphics.addCommand(xterm, switchCmd)
 graphics.handler(xterm, {
     [run] = function(command)
         if command ~= "" then
+            if command == "!!" then
+                graphics.SetText(stdin, previous)
+                return
+            end
+
             graphics.SetText(stdin, "")
+            previous = command
             local ok, msg = pcall(os.execute, command)
             if not ok then
                 print(tostring(msg))
