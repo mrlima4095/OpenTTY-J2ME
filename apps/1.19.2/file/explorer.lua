@@ -399,8 +399,8 @@ local function runProgram(item)
     end
 
     local out = io.new()
-    local ok, res = nil, nil
-    pcall(java.run, function() ok, res = pcall(io.popen, path, "", true, out) end)
+    local ok, res = pcall(io.popen, path, "", true, out)
+    --pcall(java.run, function() ok, res =  end)
 
     local form = graphics.new("screen", path)
     local backCmd = graphics.new("command", { label = "Back", type = "back", priority = 1 })
