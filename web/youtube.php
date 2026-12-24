@@ -25,10 +25,7 @@ header('Content-Type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 @set_time_limit(60);
 
-const YT_KEY = 'AIzaSyAO_FJ2SlqU8Q4STEHLGCilw_Y9_11qcW8';
-const YT_INNERTUBE = 'https://www.youtube.com/youtubei/v1/search?key=' . YT_KEY;
 const YT_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
-const YT_CLIENT = '2.20260220.01.00';
 const YT_CACHE_TTL = 300;
 const YT_STALE_TTL = 86400;
 const YT_RATE_LIMIT = 60;
@@ -169,13 +166,27 @@ function yt_collect($data, &$rows, &$token) {
     }
 }
 
+/**
+ * Reads the public Web client key/version from YouTube's own page. This is the
+ * same public config any browser receives; it is never hardcoded in this file.
+ */
+function yt_innertube_config($html) {
+    $key = '';
+    $version = '';
+    if (preg_match('/"INNERTUBE_API_KEY":"([^"]+)"/', $html, $m)) { $key = $m[1]; }
+    if (preg_match('/"INNERTUBE_CLIENT_VERSION":"([^"]+)"/', $html, $m)) { $version = $m[1]; }
+    if ($key === '' || $version === '') { return null; }
+    return array('key' => $key, 'version' => $version);
+}
+
 /** Stores a YouTube continuation token behind a short opaque id for the client. */
-function yt_save_cont($token, $query, $region) {
+function yt_save_cont($token, $query, $region, $cfg) {
     $id = substr(md5($token . '|' . microtime(true) . '|' . mt_rand()), 0, 20);
     $dir = sys_get_temp_dir() . '/ytsearchcont';
     if (!is_dir($dir)) { @mkdir($dir, 0777, true); }
     @file_put_contents($dir . '/' . $id . '.json', json_encode(array(
-        'token' => $token, 'q' => $query, 'region' => $region, 'at' => time()
+        'token' => $token, 'q' => $query, 'region' => $region,
+        'key' => $cfg['key'], 'version' => $cfg['version'], 'at' => time()
     )));
     return $id;
 }
@@ -208,22 +219,33 @@ if ($cached !== null) { echo $cached; exit; }
 
 $rows = array();
 $nextToken = '';
+$cfg = null;
 if ($state !== null) {
-    $body = json_encode(array(
-        'context' => array('client' => array('clientName' => 'WEB', 'clientVersion' => YT_CLIENT, 'hl' => 'en')),
-        'continuation' => $state['token']
-    ));
-    $response = yt_fetch(YT_INNERTUBE, $body, 'application/json');
-    if ($response !== null) {
-        $data = json_decode($response, true);
-        if (is_array($data)) { yt_collect($data, $rows, $nextToken); }
+    $cfg = array('key' => (string)($state['key'] ?? ''), 'version' => (string)($state['version'] ?? ''));
+    if ($cfg['key'] === '' || $cfg['version'] === '') {
+        $cfg = yt_innertube_config((string)yt_fetch('https://www.youtube.com/results?search_query=' . rawurlencode($query)));
     }
 } else {
     $url = 'https://www.youtube.com/results?search_query=' . rawurlencode($query);
     if ($region !== '') { $url .= '&gl=' . $region; }
     $html = yt_fetch($url);
-    if ($html !== null && preg_match('/ytInitialData\s*=\s*(\{.*?\});\s*<\/script>/s', $html, $m)) {
-        $data = json_decode($m[1], true);
+    if ($html !== null) {
+        $cfg = yt_innertube_config($html);
+        if (preg_match('/ytInitialData\s*=\s*(\{.*?\});\s*<\/script>/s', $html, $m)) {
+            $data = json_decode($m[1], true);
+            if (is_array($data)) { yt_collect($data, $rows, $nextToken); }
+        }
+    }
+}
+
+if ($state !== null && $cfg !== null) {
+    $body = json_encode(array(
+        'context' => array('client' => array('clientName' => 'WEB', 'clientVersion' => $cfg['version'], 'hl' => 'en')),
+        'continuation' => $state['token']
+    ));
+    $response = yt_fetch('https://www.youtube.com/youtubei/v1/search?key=' . rawurlencode($cfg['key']), $body, 'application/json');
+    if ($response !== null) {
+        $data = json_decode($response, true);
         if (is_array($data)) { yt_collect($data, $rows, $nextToken); }
     }
 }
@@ -237,7 +259,7 @@ if (count($rows) === 0) {
 $raw = json_encode(array(
     'ok' => 1,
     'r' => $rows,
-    'nx' => $nextToken !== '' ? yt_save_cont($nextToken, $query, $region) : ''
+    'nx' => ($nextToken !== '' && $cfg !== null) ? yt_save_cont($nextToken, $query, $region, $cfg) : ''
 ));
 yt_cache_put($cacheKey, $raw);
 echo $raw;
