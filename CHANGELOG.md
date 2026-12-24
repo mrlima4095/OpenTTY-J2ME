@@ -7,6 +7,7 @@ Copyright (C) 2026 - Mr. Lima
 
 - First-boot setup now asks for a device name before the boot menu, and reuses the hostname field when navigating back.
 - Lite builds omit `LuaCanvas` / `graphics.canvas`; normal builds deploy to the public mirror.
+- Changed some Setup and Boot screens title
 
 [ Shell ]
 
