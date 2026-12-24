@@ -399,46 +399,23 @@ local function runProgram(item)
     end
 
     local out = io.gen()
-    local ok, res = pcall(io.popen, path, "", true, out)
-    local status = 0
-    if not ok then
-        status = 1
-        if type(out) == "userdata" or type(out) == "table" then
-            -- best effort: out may be a StringBuffer
-        end
-        out = tostring(res)
-    else
-        if type(res) == "table" then
-            status = tonumber(res[1]) or 0
-        else
-            status = tonumber(res) or 0
-        end
-        out = tostring(out)
-    end
+    local ok, res = nil, nil
+    pcall(java.run, function() ok, res = pcall(io.popen, path, "", true, out) end)
 
-    if status == 0 then
-        refresh()
-        showMessage("Run", "Program finished (exit 0).", screen)
-        return
-    end
-
-    local text = tostring(out or "")
-    if text == "" then text = "(no output)" end
-    local errForm = graphics.new("screen", "Run failed (" .. status .. ")")
+    local form = graphics.new("screen", path)
     local backCmd = graphics.new("command", { label = "Back", type = "back", priority = 1 })
     local switchCmd = graphics.new("command", { label = "Switch to...", type = "screen", priority = 2 })
 
-    graphics.append(errForm, { type = "text", label = path, value = "Exit: " .. status .. "\n\n" .. text })
-    graphics.addCommand(errForm, backCmd)
-    graphics.addCommand(errForm, switchCmd)
-    graphics.handler(errForm, {
-        [backCmd] = function()
-            refresh()
-        end,
+    graphics.append(form, out)
+    graphics.addCommand(form, backCmd)
+    graphics.addCommand(form, switchCmd)
+    graphics.handler(form, {
+        [backCmd] = refresh,
         [switchCmd] = graphics.taskmngr
     })
-    os.setproc("screen", errForm)
-    graphics.display(errForm)
+
+    os.setproc("screen", form)
+    graphics.display(form)
 end
 
 local function deleteOne(item)
