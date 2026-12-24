@@ -704,7 +704,7 @@ local function main()
     local refreshCmd = graphics.new("command", { label = "Refresh", type = "screen", priority = 3 })
     local switchCmd = graphics.new("command", { label = "Switch to...", type = "screen", priority = 3 })
 
-    local start = os.getcwd()
+    local start = nil
     if arg ~= nil then start = arg[1] end
     if start ~= nil and start ~= "" then
         start = trimSlash(start)
