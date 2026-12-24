@@ -254,3 +254,4 @@
 [2026-1.19.2-04x84]	First boot asks for hostname (no default /etc/hostname in JAR); lite build omits LuaCanvas; dead VFS archive code removed; LuaFunction reuses Runnable roles
 [2026-1.19.2-04x85]	ELF: add audio/push/http/io.setstdout/java/java.midlet and real GCF TCP ABI wrappers; mirror Full.java and document in CHANGELOG.md
 [2026-1.19.2-04x86] ELF: add su
+[2026-1.19.2-04x87] Release 1.19.2

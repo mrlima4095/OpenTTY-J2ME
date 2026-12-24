@@ -4676,6 +4676,9 @@ public class Lua {
                 }
                 else if (mainCommand.equals("builtin") || mainCommand.equals("command")) { Vector payload = new Vector(); payload.addElement(argument); payload.addElement(new Boolean(true)); payload.addElement(FALSE); return exec(payload); }
                 else if (mainCommand.equals("false")) { status = 255; }
+
+                else if (mainCommand.equals("25")) { midlet.print("Merry Christmas", output, id, father); }
+
                 else { midlet.print(mainCommand + ": not found", output, id, father); status = 127; }
                 
                 return new Double(status);
