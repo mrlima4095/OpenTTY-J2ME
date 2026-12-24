@@ -5,7 +5,7 @@ if arg[1] then
     local screen = graphics.new("screen", "OpenTTY " .. getAppProperty("MIDlet-Version"))
     local back = graphics.new("command", { label = "Back", type = "back", priority = 1 })
     local run = graphics.new("command", { label = "Run", type = "screen", priority = 1 })
-    
+
     graphics.append(screen, { type = "field", label = "[sudo] password for " .. java.midlet.username, value = "", mode = "password" })
     graphics.addCommand(screen, back)
     graphics.addCommand(screen, run)
@@ -27,7 +27,7 @@ if arg[1] then
                     cmd = cmd .. " " .. arg[i]
                     i = i + 1
                 end
-                
+
                 local cmd_status = os.execute(cmd)
 
                 os.su(username)
@@ -39,7 +39,7 @@ if arg[1] then
             end
         end
     })
-    
+
     os.setproc("screen", screen)
     graphics.display(screen)
 else
