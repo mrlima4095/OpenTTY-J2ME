@@ -732,9 +732,21 @@ local function main()
     graphics.addCommand(screen, refreshCmd)
     graphics.addCommand(screen, switchCmd)
 
+    -- In /bin, List.SELECT_COMMAND (fire) executes the selected program
+    -- directly with live output instead of opening it in nano; folders and
+    -- ".." still navigate normally.
+    local function activate(item)
+        if cwd == "/bin" and item ~= nil and item ~= ".." and item ~= "" and
+                string.sub(item, -1) ~= "/" and not isDirectory(join(cwd, item)) then
+            runProgram(item)
+        else
+            navigate(item)
+        end
+    end
+
     graphics.handler(screen, {
         [openCmd] = navigate,
-        [graphics.fire] = navigate,
+        [graphics.fire] = activate,
         [backCmd] = goUp,
         [quitCmd] = function() os.exit() end,
         [switchCmd] = graphics.taskmngr,
