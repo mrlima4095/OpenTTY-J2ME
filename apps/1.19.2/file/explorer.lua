@@ -398,7 +398,7 @@ local function runProgram(item)
         return
     end
 
-    local out = io.gen()
+    local out = io.new()
     local ok, res = nil, nil
     pcall(java.run, function() ok, res = pcall(io.popen, path, "", true, out) end)
 
