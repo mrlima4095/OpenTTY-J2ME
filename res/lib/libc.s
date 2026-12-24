@@ -143,6 +143,7 @@
 .equ LIB_NET_ACCEPT,       LIB_BASE + 126
 .equ LIB_NET_PEER,         LIB_BASE + 127
 .equ LIB_NET_DEVICE,       LIB_BASE + 128
+.equ LIB_SU,               LIB_BASE + 129
 
 # ============================================================
 # _start - Entry point (matches the emulator CRT layout):
@@ -304,6 +305,7 @@ LIBWRAP LIB_NET_SERVER,      opentty_server
 LIBWRAP LIB_NET_ACCEPT,      opentty_accept
 LIBWRAP LIB_NET_PEER,        opentty_peer
 LIBWRAP LIB_NET_DEVICE,      opentty_device
+LIBWRAP LIB_SU,              opentty_su
 LIBWRAP LIB_SOCKET_READER_START, opentty_socket_reader_start
 LIBWRAP LIB_SOCKET_READER_STOP,  opentty_socket_reader_stop
 

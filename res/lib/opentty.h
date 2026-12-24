@@ -237,4 +237,8 @@ int opentty_accept(int fd);
 int opentty_peer(int fd, char *host, int hostSize, int *port);
 int opentty_device(int fd, char *host, int hostSize, int *port);
 
+/* Switch the current user, like Lua os.su(). Returns 0 on success, 13 on bad
+ * credentials, -22 on bad args. Password may be 0 for the current/known user. */
+int opentty_su(const char *user, const char *password);
+
 #endif

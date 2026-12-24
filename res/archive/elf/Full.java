@@ -204,7 +204,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         LIB_JAVA_MIDLET_INT = LIB_BASE + 123,
         LIB_NET_CONNECT = LIB_BASE + 124, LIB_NET_SERVER = LIB_BASE + 125,
         LIB_NET_ACCEPT = LIB_BASE + 126, LIB_NET_PEER = LIB_BASE + 127,
-        LIB_NET_DEVICE = LIB_BASE + 128;
+        LIB_NET_DEVICE = LIB_BASE + 128, LIB_SU = LIB_BASE + 129;
 
     // Relocation types
     private static final int R_RISCV_NONE = 0, R_RISCV_32 = 1, R_RISCV_RELATIVE = 3, R_RISCV_COPY = 4, R_RISCV_JUMP_SLOT = 5, R_RISCV_GLOB_DAT = 6;
@@ -808,6 +808,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         libc.put("opentty_accept", new Integer(createLibraryStub(LIB_NET_ACCEPT)));
         libc.put("opentty_peer", new Integer(createLibraryStub(LIB_NET_PEER)));
         libc.put("opentty_device", new Integer(createLibraryStub(LIB_NET_DEVICE)));
+        libc.put("opentty_su", new Integer(createLibraryStub(LIB_SU)));
 
         // Extended string handling (qsort/bsearch live in res/lib/libc.s).
         libc.put("strstr",     new Integer(createLibraryStub(LIB_STRSTR)));
@@ -998,6 +999,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             case LIB_NET_ACCEPT - LIB_BASE: registers[REG_A0] = netAccept(libcArg(1)); break;
             case LIB_NET_PEER - LIB_BASE: registers[REG_A0] = netEndpoint(libcArg(1), libcArg(2), libcArg(3), libcArg(4), false); break;
             case LIB_NET_DEVICE - LIB_BASE: registers[REG_A0] = netEndpoint(libcArg(1), libcArg(2), libcArg(3), libcArg(4), true); break;
+            case LIB_SU - LIB_BASE: registers[REG_A0] = su(libcArg(1), libcArg(2)); break;
             default: registers[REG_A0] = -1; break;
         }
     }
@@ -1244,6 +1246,30 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         if (scope != null) { scope.put(key, value); }
         if (midlet != null && midlet.attributes != null) { midlet.attributes.put(key, value); }
         return 0;
+    }
+    private int su(int userPtr, int passPtr) {
+        if (userPtr == 0) { return -22; }
+        String user = uiString(userPtr);
+        String pass = passPtr == 0 ? null : uiString(passPtr);
+        if (midlet == null) { return -1; }
+        if (user.equals(midlet.username)) {
+            id = 1000; if (scope != null) { scope.put("USER", user); scope.put("PWD", "/home/"); scope.put("_UID", "1000"); }
+            if (proc != null) { proc.uid = id; }
+            return 0;
+        }
+        if (midlet.userID != null && midlet.userID.containsKey(user)) {
+            id = ((Integer) midlet.userID.get(user)).intValue();
+            if (scope != null) { scope.put("USER", user); scope.put("PWD", "/home/"); scope.put("_UID", String.valueOf(id)); }
+            if (proc != null) { proc.uid = id; }
+            return 0;
+        }
+        if (pass == null) { return -22; }
+        if (user.equals("root") && midlet.passwd(pass)) {
+            id = 0; if (scope != null) { scope.put("USER", "root"); scope.put("PWD", "/home/"); scope.put("_UID", "0"); }
+            if (proc != null) { proc.uid = id; }
+            return 0;
+        }
+        return 13;
     }
     private int procRequest(int targetPtr, int payloadPtr, int argPtr, int outBuf) {
         if (targetPtr == 0 || payloadPtr == 0) { return -22; }

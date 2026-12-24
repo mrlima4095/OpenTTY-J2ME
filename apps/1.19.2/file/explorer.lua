@@ -385,6 +385,62 @@ local function itemPath(item)
     return join(cwd, item)
 end
 
+-- Run the selected file as a program (Lua/ELF/shell script) with io.popen.
+-- On failure, show a Form with the captured output/error and Back/Switch to.
+local function runProgram(item)
+    local path = itemPath(item)
+    if path == nil then
+        showMessage("Run", "Select a file inside a folder.")
+        return
+    end
+    if isDirectory(path) then
+        showMessage("Run", "Select a file, not a folder.")
+        return
+    end
+
+    local out = io.gen()
+    local ok, res = pcall(io.popen, path, "", true, out)
+    local status = 0
+    if not ok then
+        status = 1
+        if type(out) == "userdata" or type(out) == "table" then
+            -- best effort: out may be a StringBuffer
+        end
+        out = tostring(res)
+    else
+        if type(res) == "table" then
+            status = tonumber(res[1]) or 0
+        else
+            status = tonumber(res) or 0
+        end
+        out = tostring(out)
+    end
+
+    if status == 0 then
+        refresh()
+        showMessage("Run", "Program finished (exit 0).", screen)
+        return
+    end
+
+    local text = tostring(out or "")
+    if text == "" then text = "(no output)" end
+    local errForm = graphics.new("screen", "Run failed (" .. status .. ")")
+    local backCmd = graphics.new("command", { label = "Back", type = "back", priority = 1 })
+    local switchCmd = graphics.new("command", { label = "Switch to...", type = "screen", priority = 2 })
+
+    graphics.append(errForm, { type = "text", label = path, value = "Exit: " .. status .. "\n\n" .. text })
+    graphics.addCommand(errForm, backCmd)
+    graphics.addCommand(errForm, switchCmd)
+    graphics.handler(errForm, {
+        [backCmd] = function()
+            refresh()
+        end,
+        [switchCmd] = graphics.taskmngr
+    })
+    os.setproc("screen", errForm)
+    graphics.display(errForm)
+end
+
 local function deleteOne(item)
     local path = itemPath(item)
     if path == nil then
@@ -639,6 +695,7 @@ local function main()
     local deleteCmd = graphics.new("command", { label = "Delete", type = "screen", priority = 2 })
     local moveCmd = graphics.new("command", { label = "Move to...", type = "screen", priority = 2 })
     local copyCmd = graphics.new("command", { label = "Copy to...", type = "screen", priority = 3 })
+    local runCmd = graphics.new("command", { label = "Run file as program", type = "screen", priority = 2 })
     local selectCmd = graphics.new("command", { label = "Select", type = "screen", priority = 2 })
     local refreshCmd = graphics.new("command", { label = "Refresh", type = "screen", priority = 3 })
     local switchCmd = graphics.new("command", { label = "Switch to...", type = "screen", priority = 3 })
@@ -666,6 +723,7 @@ local function main()
     graphics.addCommand(screen, deleteCmd)
     graphics.addCommand(screen, moveCmd)
     graphics.addCommand(screen, copyCmd)
+    graphics.addCommand(screen, runCmd)
     graphics.addCommand(screen, selectCmd)
     graphics.addCommand(screen, refreshCmd)
     graphics.addCommand(screen, switchCmd)
@@ -683,6 +741,7 @@ local function main()
         [deleteCmd] = deleteOne,
         [moveCmd] = function(item) transferOne(item, "Move") end,
         [copyCmd] = function(item) transferOne(item, "Copy") end,
+        [runCmd] = runProgram,
         [selectCmd] = function() openSelection() end,
     })
 
