@@ -386,7 +386,8 @@ local function itemPath(item)
 end
 
 -- Run the selected file as a program (Lua/ELF/shell script) with io.popen.
--- On failure, show a Form with the captured output/error and Back/Switch to.
+-- The child writes straight into a live StringItem buffer on a Form, so its
+-- output appears as it is produced while the job runs in a background thread.
 local function runProgram(item)
     local path = itemPath(item)
     if path == nil then
@@ -398,15 +399,14 @@ local function runProgram(item)
         return
     end
 
-    local out = io.new()
-    local ok, res = pcall(io.popen, path, "", true, out)
-    --pcall(java.run, function() ok, res =  end)
-
     local form = graphics.new("screen", path)
+    local statusItem = graphics.new("buffer", { label = "Status", value = "Running..." })
+    local buffer = graphics.new("buffer", { label = "", value = "" })
     local backCmd = graphics.new("command", { label = "Back", type = "back", priority = 1 })
     local switchCmd = graphics.new("command", { label = "Switch to...", type = "screen", priority = 2 })
 
-    graphics.append(form, out)
+    graphics.append(form, statusItem)
+    graphics.append(form, buffer)
     graphics.addCommand(form, backCmd)
     graphics.addCommand(form, switchCmd)
     graphics.handler(form, {
@@ -416,6 +416,33 @@ local function runProgram(item)
 
     os.setproc("screen", form)
     graphics.display(form)
+
+    -- Passing the StringItem as io.popen's output makes midlet.print update it
+    -- live; java.run keeps the UI event thread free while the program runs.
+    java.run(function()
+        local ok, res = pcall(io.popen, path, "", true, buffer)
+        local status = 0
+        local message = ""
+        if not ok then
+            status = 1
+            message = "Error: " .. tostring(res)
+        elseif type(res) == "table" then
+            status = tonumber(res[1]) or 0
+        else
+            status = tonumber(res) or 0
+        end
+
+        if status == 0 then
+            graphics.SetText(statusItem, "Finished (exit 0)")
+            graphics.SetTitle(form, "Done: " .. path)
+        else
+            if message ~= "" then
+                graphics.append(form, { type = "text", label = "Exit: " .. status, value = message })
+            end
+            graphics.SetText(statusItem, "Failed (exit " .. status .. ")")
+            graphics.SetTitle(form, "Run failed: " .. path)
+        end
+    end, "Run " .. path)
 end
 
 local function deleteOne(item)
