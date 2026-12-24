@@ -187,4 +187,54 @@ int opentty_copy(const char *src, const char *dest);
  * the value length, or -1 when unset. */
 int opentty_getprop(const char *key, char *buffer, int size);
 
+/* Audio (JSR-135), matching Lua's audio package. opentty_audio_load returns a
+ * positive handle or -1; duration/time are in seconds (-1 when unknown);
+ * volume is 0..100 (pass -1 to read without changing). */
+int opentty_audio_load(const char *path, const char *mime);
+int opentty_audio_play(int handle);
+int opentty_audio_pause(int handle);
+int opentty_audio_volume(int handle, int level);
+int opentty_audio_duration(int handle);
+int opentty_audio_time(int handle, int seconds);
+
+/* PushRegistry, matching Lua's push package. opentty_push_list writes
+ * newline-separated connections matching prefix ("*" for all) and returns the
+ * full length. opentty_push_set_alarm takes/returns Unix epoch seconds. */
+int opentty_push_register(const char *connection, const char *midletClass, const char *filter);
+int opentty_push_unregister(const char *connection);
+int opentty_push_list(const char *prefix, char *buffer, int size);
+int opentty_push_pending(void);
+int opentty_push_set_alarm(const char *midletClass, int seconds);
+
+/* GCF HTTP (matching Lua's http.get/post plus a generic method). headers is
+ * "Key: Value\n..." or 0. The body is written NUL-terminated into out (when
+ * out != 0), the HTTP status code into *status (when status != 0), and the
+ * full body length is returned, or -1 on error. */
+int opentty_http_get(const char *url, const char *headers, char *out, int outSize, int *status);
+int opentty_http_post(const char *url, const char *data, const char *headers, char *out, int outSize, int *status);
+int opentty_http_open(const char *method, const char *url, const char *data, const char *headers, char *out, int outSize, int *status);
+
+/* Redirect ELF stdout/stderr to a VFS file (like Lua io.setstdout). Pass 0 or
+ * "" to restore the console. */
+int opentty_setstdout(const char *path);
+
+/* Java / MIDlet bridge, matching Lua's java.* and java.midlet.*.
+ * opentty_java_class returns 0 when the class exists, 3 otherwise.
+ * java.midlet keys: "username", "build", "lite", "uptime" (ms). */
+int opentty_java_class(const char *name);
+int opentty_java_name(char *buffer, int size);
+int opentty_java_thread(char *buffer, int size);
+int opentty_java_midlet(const char *key, char *buffer, int size);
+int opentty_java_midlet_int(const char *key);
+
+/* Real GCF TCP sockets. URL is "socket://host:port" (or "host:port");
+ * opentty_server takes "socket://:port" (or just "port"). Each call returns a
+ * normal ELF file descriptor usable with read()/write()/close() and the POSIX
+ * recvfrom()/sendto() helpers, or a negative errno. */
+int opentty_connect(const char *url);
+int opentty_server(const char *url);
+int opentty_accept(int fd);
+int opentty_peer(int fd, char *host, int hostSize, int *port);
+int opentty_device(int fd, char *host, int hostSize, int *port);
+
 #endif

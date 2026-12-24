@@ -486,7 +486,7 @@ System.out.println("[probe]   content " + c.getWidth() + "x" + c.getHeight()
         entry.put("title", "(desktop runner)");
         entry.put("root", bootRoot.length() > 0 ? bootRoot : "/");
         entry.put("init", bootInit.length() > 0 ? bootInit : "/bin/init");
-        ((OpenTTY) midlet).bootEntry(entry);
+        ((OpenTTY) midlet).BootEntry(entry);
     }
 
     /** After boot, wait for a console Form with a Run command and fire the

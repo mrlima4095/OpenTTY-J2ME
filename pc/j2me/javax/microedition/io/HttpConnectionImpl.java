@@ -48,8 +48,8 @@ public class HttpConnectionImpl implements HttpConnection {
         return urlc.getResponseCode() >= 400 ? urlc.getErrorStream() : urlc.getInputStream();
     }
     public DataInputStream openDataInputStream() throws IOException { return new DataInputStream(openInputStream()); }
-    public OutputStream openOutputStream() throws IOException { return urlc.getOutputStream(); }
-    public DataOutputStream openDataOutputStream() throws IOException { return new DataOutputStream(urlc.getOutputStream()); }
+    public OutputStream openOutputStream() throws IOException { urlc.setDoOutput(true); return urlc.getOutputStream(); }
+    public DataOutputStream openDataOutputStream() throws IOException { return new DataOutputStream(openOutputStream()); }
 
     public void close() { urlc.disconnect(); }
 }

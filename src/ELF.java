@@ -1,5 +1,7 @@
 import javax.microedition.io.*;
 import javax.microedition.io.file.*;
+import javax.microedition.media.*;
+import javax.microedition.media.control.*;
 import javax.microedition.lcdui.*;
 import javax.microedition.lcdui.List;
 import javax.microedition.rms.*;
@@ -30,6 +32,9 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     // File descriptors
     private Hashtable fileDescriptors, socketDescriptors, socketReaders;
     private int nextFd;
+    private Object defaultStdout;
+    private Hashtable audioPlayers;
+    private int nextAudioHandle;
 
     // Process attributes (for umask, hostname and alarm syscalls)
     private int processUmask = 0022;
@@ -185,7 +190,21 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         LIB_UI_SET_LAYOUT = LIB_BASE + 96, LIB_UI_SHOW_ALERT = LIB_BASE + 97,
         LIB_GETUID = LIB_BASE + 99, LIB_COPY = LIB_BASE + 100,
         LIB_GETPROP = LIB_BASE + 101, LIB_PROC_SETENV = LIB_BASE + 102,
-        LIB_PROC_REQUEST = LIB_BASE + 103;
+        LIB_PROC_REQUEST = LIB_BASE + 103,
+        LIB_AUDIO_LOAD = LIB_BASE + 104, LIB_AUDIO_PLAY = LIB_BASE + 105,
+        LIB_AUDIO_PAUSE = LIB_BASE + 106, LIB_AUDIO_VOLUME = LIB_BASE + 107,
+        LIB_AUDIO_DURATION = LIB_BASE + 108, LIB_AUDIO_TIME = LIB_BASE + 109,
+        LIB_PUSH_REGISTER = LIB_BASE + 110, LIB_PUSH_UNREGISTER = LIB_BASE + 111,
+        LIB_PUSH_LIST = LIB_BASE + 112, LIB_PUSH_PENDING = LIB_BASE + 113,
+        LIB_PUSH_SET_ALARM = LIB_BASE + 114,
+        LIB_HTTP_GET = LIB_BASE + 115, LIB_HTTP_POST = LIB_BASE + 116,
+        LIB_HTTP_OPEN = LIB_BASE + 117, LIB_SET_STDOUT = LIB_BASE + 118,
+        LIB_JAVA_CLASS = LIB_BASE + 119, LIB_JAVA_NAME = LIB_BASE + 120,
+        LIB_JAVA_THREAD = LIB_BASE + 121, LIB_JAVA_MIDLET = LIB_BASE + 122,
+        LIB_JAVA_MIDLET_INT = LIB_BASE + 123,
+        LIB_NET_CONNECT = LIB_BASE + 124, LIB_NET_SERVER = LIB_BASE + 125,
+        LIB_NET_ACCEPT = LIB_BASE + 126, LIB_NET_PEER = LIB_BASE + 127,
+        LIB_NET_DEVICE = LIB_BASE + 128;
 
     // Relocation types
     private static final int R_RISCV_NONE = 0, R_RISCV_32 = 1, R_RISCV_RELATIVE = 3, R_RISCV_COPY = 4, R_RISCV_JUMP_SLOT = 5, R_RISCV_GLOB_DAT = 6;
@@ -204,8 +223,9 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     private Hashtable futexWaiters, args;
     
     public ELF(OpenTTY midlet, Hashtable args, Object stdout, Hashtable scope, int id, String pid, Process proc) {
-        this.midlet = midlet; this.stdout = stdout; this.id = id;
+        this.midlet = midlet; this.stdout = stdout; this.defaultStdout = stdout; this.id = id;
         this.scope = scope; this.proc = proc; this.args = args;
+        this.audioPlayers = new Hashtable(); this.nextAudioHandle = 1;
         this.pid = pid == null ? midlet.genpid() : pid;
         this.memory = new byte[midlet.memory_size * 1024];
         this.registers = new int[32];
@@ -762,6 +782,33 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         libc.put("opentty_copy", new Integer(createLibraryStub(LIB_COPY)));
         libc.put("opentty_getprop", new Integer(createLibraryStub(LIB_GETPROP)));
 
+        // Lua parity: audio, push, http, io.setstdout, java bridge and GCF TCP.
+        libc.put("opentty_audio_load", new Integer(createLibraryStub(LIB_AUDIO_LOAD)));
+        libc.put("opentty_audio_play", new Integer(createLibraryStub(LIB_AUDIO_PLAY)));
+        libc.put("opentty_audio_pause", new Integer(createLibraryStub(LIB_AUDIO_PAUSE)));
+        libc.put("opentty_audio_volume", new Integer(createLibraryStub(LIB_AUDIO_VOLUME)));
+        libc.put("opentty_audio_duration", new Integer(createLibraryStub(LIB_AUDIO_DURATION)));
+        libc.put("opentty_audio_time", new Integer(createLibraryStub(LIB_AUDIO_TIME)));
+        libc.put("opentty_push_register", new Integer(createLibraryStub(LIB_PUSH_REGISTER)));
+        libc.put("opentty_push_unregister", new Integer(createLibraryStub(LIB_PUSH_UNREGISTER)));
+        libc.put("opentty_push_list", new Integer(createLibraryStub(LIB_PUSH_LIST)));
+        libc.put("opentty_push_pending", new Integer(createLibraryStub(LIB_PUSH_PENDING)));
+        libc.put("opentty_push_set_alarm", new Integer(createLibraryStub(LIB_PUSH_SET_ALARM)));
+        libc.put("opentty_http_get", new Integer(createLibraryStub(LIB_HTTP_GET)));
+        libc.put("opentty_http_post", new Integer(createLibraryStub(LIB_HTTP_POST)));
+        libc.put("opentty_http_open", new Integer(createLibraryStub(LIB_HTTP_OPEN)));
+        libc.put("opentty_setstdout", new Integer(createLibraryStub(LIB_SET_STDOUT)));
+        libc.put("opentty_java_class", new Integer(createLibraryStub(LIB_JAVA_CLASS)));
+        libc.put("opentty_java_name", new Integer(createLibraryStub(LIB_JAVA_NAME)));
+        libc.put("opentty_java_thread", new Integer(createLibraryStub(LIB_JAVA_THREAD)));
+        libc.put("opentty_java_midlet", new Integer(createLibraryStub(LIB_JAVA_MIDLET)));
+        libc.put("opentty_java_midlet_int", new Integer(createLibraryStub(LIB_JAVA_MIDLET_INT)));
+        libc.put("opentty_connect", new Integer(createLibraryStub(LIB_NET_CONNECT)));
+        libc.put("opentty_server", new Integer(createLibraryStub(LIB_NET_SERVER)));
+        libc.put("opentty_accept", new Integer(createLibraryStub(LIB_NET_ACCEPT)));
+        libc.put("opentty_peer", new Integer(createLibraryStub(LIB_NET_PEER)));
+        libc.put("opentty_device", new Integer(createLibraryStub(LIB_NET_DEVICE)));
+
         // Extended string handling (qsort/bsearch live in res/lib/libc.s).
         libc.put("strstr",     new Integer(createLibraryStub(LIB_STRSTR)));
         libc.put("strrchr",    new Integer(createLibraryStub(LIB_STRRCHR)));
@@ -926,6 +973,31 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             case LIB_UI_SET_FONT - LIB_BASE: registers[REG_A0] = uiSetFont(registers[REG_A0], registers[REG_A1]); break;
             case LIB_UI_SET_LAYOUT - LIB_BASE: registers[REG_A0] = uiSetLayout(registers[REG_A0], registers[REG_A1]); break;
             case LIB_UI_SHOW_ALERT - LIB_BASE: registers[REG_A0] = uiShowAlert(registers[REG_A0], registers[REG_A1]); break;
+            case LIB_AUDIO_LOAD - LIB_BASE: registers[REG_A0] = audioLoad(libcArg(1), libcArg(2)); break;
+            case LIB_AUDIO_PLAY - LIB_BASE: registers[REG_A0] = audioPlay(libcArg(1)); break;
+            case LIB_AUDIO_PAUSE - LIB_BASE: registers[REG_A0] = audioPause(libcArg(1)); break;
+            case LIB_AUDIO_VOLUME - LIB_BASE: registers[REG_A0] = audioVolume(libcArg(1), libcArg(2)); break;
+            case LIB_AUDIO_DURATION - LIB_BASE: registers[REG_A0] = audioDuration(libcArg(1)); break;
+            case LIB_AUDIO_TIME - LIB_BASE: registers[REG_A0] = audioTime(libcArg(1), libcArg(2)); break;
+            case LIB_PUSH_REGISTER - LIB_BASE: registers[REG_A0] = pushRegister(libcArg(1), libcArg(2), libcArg(3)); break;
+            case LIB_PUSH_UNREGISTER - LIB_BASE: registers[REG_A0] = pushUnregister(libcArg(1)); break;
+            case LIB_PUSH_LIST - LIB_BASE: registers[REG_A0] = pushList(libcArg(1), libcArg(2), libcArg(3)); break;
+            case LIB_PUSH_PENDING - LIB_BASE: registers[REG_A0] = pushPending(); break;
+            case LIB_PUSH_SET_ALARM - LIB_BASE: registers[REG_A0] = pushSetAlarm(libcArg(1), libcArg(2)); break;
+            case LIB_HTTP_GET - LIB_BASE: registers[REG_A0] = httpRequest("GET", libcArg(1), 0, libcArg(2), libcArg(3), libcArg(4), libcArg(5)); break;
+            case LIB_HTTP_POST - LIB_BASE: registers[REG_A0] = httpRequest("POST", libcArg(1), libcArg(2), libcArg(3), libcArg(4), libcArg(5), libcArg(6)); break;
+            case LIB_HTTP_OPEN - LIB_BASE: registers[REG_A0] = httpRequest(uiString(libcArg(1)), libcArg(2), libcArg(3), libcArg(4), libcArg(5), libcArg(6), libcArg(7)); break;
+            case LIB_SET_STDOUT - LIB_BASE: registers[REG_A0] = setStdout(libcArg(1)); break;
+            case LIB_JAVA_CLASS - LIB_BASE: registers[REG_A0] = midlet.javaClass(uiString(libcArg(1))); break;
+            case LIB_JAVA_NAME - LIB_BASE: registers[REG_A0] = javaString(midlet.getName(), libcArg(1), libcArg(2)); break;
+            case LIB_JAVA_THREAD - LIB_BASE: registers[REG_A0] = javaString(midlet.getThreadName(Thread.currentThread()), libcArg(1), libcArg(2)); break;
+            case LIB_JAVA_MIDLET - LIB_BASE: registers[REG_A0] = javaMidlet(libcArg(1), libcArg(2), libcArg(3)); break;
+            case LIB_JAVA_MIDLET_INT - LIB_BASE: registers[REG_A0] = javaMidletInt(libcArg(1)); break;
+            case LIB_NET_CONNECT - LIB_BASE: registers[REG_A0] = netConnect(libcArg(1)); break;
+            case LIB_NET_SERVER - LIB_BASE: registers[REG_A0] = netServer(libcArg(1)); break;
+            case LIB_NET_ACCEPT - LIB_BASE: registers[REG_A0] = netAccept(libcArg(1)); break;
+            case LIB_NET_PEER - LIB_BASE: registers[REG_A0] = netEndpoint(libcArg(1), libcArg(2), libcArg(3), libcArg(4), false); break;
+            case LIB_NET_DEVICE - LIB_BASE: registers[REG_A0] = netEndpoint(libcArg(1), libcArg(2), libcArg(3), libcArg(4), true); break;
             default: registers[REG_A0] = -1; break;
         }
     }
@@ -1203,6 +1275,298 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         } catch (Throwable e) {
             return -1;
         }
+    }
+    // ------------------------------------------------------------------
+    // Lua-parity guest ABI: audio, push, HTTP, stdout, java bridge, TCP.
+    // LIBWRAP calls use the C argument convention: arg 1..6 in a0..a5,
+    // arg 7+ on the guest stack at sp+0, sp+4, ...
+    // ------------------------------------------------------------------
+    private int libcArg(int n) {
+        if (n <= 6) { return registers[9 + n]; }
+        int sp = registers[REG_SP];
+        int offset = (n - 7) * 4;
+        if (sp < 0 || sp + offset + 3 >= memory.length) { return 0; }
+        return readIntLE(memory, sp + offset);
+    }
+    private Player audioHandle(int handle) {
+        if (handle <= 0) { return null; }
+        return (Player) audioPlayers.get(new Integer(handle));
+    }
+    private int audioLoad(int pathPtr, int mimePtr) {
+        if (pathPtr == 0) { return -22; }
+        String path = uiString(pathPtr);
+        if (path.length() == 0) { return -22; }
+        String mime = mimePtr == 0 ? "audio/mpeg" : uiString(mimePtr);
+        if (mime.length() == 0) { mime = "audio/mpeg"; }
+        InputStream is = null;
+        try {
+            is = midlet.getInputStream(path, scope == null ? midlet.globals : scope);
+            if (is == null) { return -2; }
+            Player player = Manager.createPlayer(is, mime);
+            player.prefetch();
+            int handle = nextAudioHandle++;
+            audioPlayers.put(new Integer(handle), player);
+            return handle;
+        } catch (Exception e) {
+            if (is != null) { try { is.close(); } catch (Exception ignored) { } }
+            return -1;
+        }
+    }
+    private int audioPlay(int handle) {
+        Player player = audioHandle(handle);
+        if (player == null) { return -9; }
+        try { player.start(); return 0; } catch (Exception e) { return -1; }
+    }
+    private int audioPause(int handle) {
+        Player player = audioHandle(handle);
+        if (player == null) { return -9; }
+        try { player.stop(); return 0; } catch (Exception e) { return -1; }
+    }
+    private int audioVolume(int handle, int level) {
+        Player player = audioHandle(handle);
+        if (player == null) { return -9; }
+        try {
+            VolumeControl vc = (VolumeControl) player.getControl("VolumeControl");
+            if (vc == null) { return 0; }
+            if (level < 0) { return vc.getLevel(); }
+            return vc.setLevel(level);
+        } catch (Exception e) { return -1; }
+    }
+    private int audioDuration(int handle) {
+        Player player = audioHandle(handle);
+        if (player == null) { return -9; }
+        try {
+            long duration = player.getDuration();
+            return duration == Player.TIME_UNKNOWN ? -1 : (int) (duration / 1000L);
+        } catch (Exception e) { return -1; }
+    }
+    private int audioTime(int handle, int seconds) {
+        Player player = audioHandle(handle);
+        if (player == null) { return -9; }
+        try {
+            if (seconds >= 0) {
+                player.setMediaTime(((long) seconds) * 1000L);
+                return 0;
+            }
+            long time = player.getMediaTime();
+            return time == Player.TIME_UNKNOWN ? -1 : (int) (time / 1000L);
+        } catch (Exception e) { return -1; }
+    }
+    private int pushRegister(int connPtr, int classPtr, int filterPtr) {
+        if (connPtr == 0 || classPtr == 0) { return -22; }
+        try {
+            PushRegistry.registerConnection(uiString(connPtr), uiString(classPtr), filterPtr == 0 ? "" : uiString(filterPtr));
+            return 0;
+        } catch (Exception e) { return -1; }
+    }
+    private int pushUnregister(int connPtr) {
+        if (connPtr == 0) { return -22; }
+        try { return PushRegistry.unregisterConnection(uiString(connPtr)) ? 1 : 0; }
+        catch (Exception e) { return -1; }
+    }
+    private int pushList(int prefixPtr, int buffer, int size) {
+        String prefix = prefixPtr == 0 ? "*" : uiString(prefixPtr);
+        try {
+            String[] connections = PushRegistry.listConnections(false);
+            StringBuffer out = new StringBuffer();
+            if (connections != null) {
+                for (int i = 0; i < connections.length; i++) {
+                    if (connections[i] == null) { continue; }
+                    if (prefix.equals("*") || connections[i].startsWith(prefix)) {
+                        if (out.length() > 0) { out.append('\n'); }
+                        out.append(connections[i]);
+                    }
+                }
+            }
+            String text = out.toString();
+            if (buffer != 0 && size > 0) { libcWriteCStringN(buffer, text, size); }
+            return text.length();
+        } catch (Exception e) { return -1; }
+    }
+    private int pushPending() {
+        try {
+            String[] connections = PushRegistry.listConnections(true);
+            return connections != null && connections.length > 0 ? 1 : 0;
+        } catch (Exception e) { return -1; }
+    }
+    private int pushSetAlarm(int classPtr, int seconds) {
+        if (classPtr == 0) { return -22; }
+        try {
+            long next = PushRegistry.registerAlarm(uiString(classPtr), ((long) seconds) * 1000L);
+            return (int) (next / 1000L);
+        } catch (Exception e) { return -1; }
+    }
+    private int httpRequest(String method, int urlPtr, int dataPtr, int headersPtr, int outPtr, int outSize, int statusPtr) {
+        if (urlPtr == 0) { return -22; }
+        String url = uiString(urlPtr);
+        if (url.length() == 0) { return -22; }
+        if (!url.startsWith("http://") && !url.startsWith("https://")) { url = "http://" + url; }
+        String data = dataPtr == 0 ? "" : uiString(dataPtr);
+        String headerText = headersPtr == 0 ? "" : uiString(headersPtr);
+
+        HttpConnection conn = null;
+        InputStream is = null;
+        ByteArrayOutputStream baos = new ByteArrayOutputStream();
+        try {
+            conn = (HttpConnection) Connector.open(url);
+            conn.setRequestMethod(method);
+            boolean hasContentType = false, hasContentLength = false;
+            int start = 0;
+            while (start < headerText.length()) {
+                int end = headerText.indexOf('\n', start);
+                if (end < 0) { end = headerText.length(); }
+                String line = headerText.substring(start, end).trim();
+                start = end + 1;
+                if (line.length() == 0) { continue; }
+                int colon = line.indexOf(':');
+                if (colon <= 0) { continue; }
+                String key = line.substring(0, colon).trim();
+                String value = line.substring(colon + 1).trim();
+                conn.setRequestProperty(key, value);
+                if (key.equalsIgnoreCase("Content-Type")) { hasContentType = true; }
+                if (key.equalsIgnoreCase("Content-Length")) { hasContentLength = true; }
+            }
+            if ("POST".equals(method)) {
+                byte[] postBytes = data.getBytes("UTF-8");
+                if (!hasContentType) { conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded"); }
+                if (!hasContentLength) { conn.setRequestProperty("Content-Length", Integer.toString(postBytes.length)); }
+                OutputStream os = conn.openOutputStream();
+                os.write(postBytes);
+                os.flush();
+                os.close();
+            }
+            if (statusPtr != 0 && statusPtr + 3 < memory.length) { writeIntLE(memory, statusPtr, conn.getResponseCode()); }
+            is = conn.openInputStream();
+            byte[] buffer = new byte[1024];
+            int count;
+            while ((count = is.read(buffer)) != -1) { baos.write(buffer, 0, count); }
+            byte[] body = baos.toByteArray();
+            int length = body.length;
+            if (outPtr != 0 && outSize > 0) {
+                int n = Math.min(length, outSize - 1);
+                for (int i = 0; i < n && outPtr + i < memory.length; i++) { memory[outPtr + i] = body[i]; }
+                if (outPtr + n < memory.length) { memory[outPtr + n] = 0; }
+            }
+            return length;
+        } catch (Exception e) { return -1; }
+        finally {
+            if (is != null) { try { is.close(); } catch (Exception ignored) { } }
+            if (conn != null) { try { conn.close(); } catch (Exception ignored) { } }
+            try { baos.close(); } catch (Exception ignored) { }
+        }
+    }
+    private int setStdout(int pathPtr) {
+        if (pathPtr == 0) { stdout = defaultStdout; return 0; }
+        String path = uiString(pathPtr);
+        stdout = path.length() == 0 ? defaultStdout : path;
+        return 0;
+    }
+    private int javaString(String value, int buffer, int size) {
+        if (value == null) { value = ""; }
+        if (buffer != 0 && size > 0) { libcWriteCStringN(buffer, value, size); }
+        return value.length();
+    }
+    private int javaMidlet(int keyPtr, int buffer, int size) {
+        if (keyPtr == 0 || midlet == null) { return -1; }
+        String key = uiString(keyPtr);
+        String value;
+        if (key.equals("username")) { value = midlet.username; }
+        else if (key.equals("build")) { value = midlet.build; }
+        else if (key.equals("lite")) { value = OpenTTY.ELF_LITE ? "true" : "false"; }
+        else if (key.equals("uptime")) { value = String.valueOf(System.currentTimeMillis() - midlet.uptime); }
+        else { return -1; }
+        if (value == null) { value = ""; }
+        if (buffer != 0 && size > 0) { libcWriteCStringN(buffer, value, size); }
+        return value.length();
+    }
+    private int javaMidletInt(int keyPtr) {
+        if (keyPtr == 0 || midlet == null) { return -1; }
+        String key = uiString(keyPtr);
+        if (key.equals("uptime")) { return (int) (System.currentTimeMillis() - midlet.uptime); }
+        if (key.equals("lite")) { return OpenTTY.ELF_LITE ? 1 : 0; }
+        return -1;
+    }
+    private int registerTcpConnection(SocketConnection conn) {
+        return registerTcpConnectionOnFd(nextFd++, conn);
+    }
+    private int registerTcpConnectionOnFd(int fd, SocketConnection conn) {
+        Integer fdKey = new Integer(fd);
+        Hashtable info = new Hashtable();
+        info.put("type", new Integer(SOCK_STREAM));
+        info.put("protocol", new Integer(IPPROTO_TCP));
+        info.put("connection", conn);
+        info.put("connected", Boolean.TRUE);
+        info.put("error", new Integer(0));
+        info.put("options", new Hashtable());
+        try {
+            InputStream is = conn.openInputStream();
+            OutputStream os = conn.openOutputStream();
+            socketDescriptors.put(fdKey, info);
+            fileDescriptors.put(fdKey, is);
+            info.put("outputStream", os);
+            return fd;
+        } catch (Exception e) {
+            try { conn.close(); } catch (Exception ignored) { }
+            return -1;
+        }
+    }
+    private int netConnect(int urlPtr) {
+        if (urlPtr == 0) { return -22; }
+        String url = uiString(urlPtr);
+        if (url.length() == 0) { return -22; }
+        if (!url.startsWith("socket://")) { url = "socket://" + url; }
+        try {
+            SocketConnection conn = (SocketConnection) Connector.open(url);
+            return registerTcpConnection(conn);
+        } catch (Exception e) { return -111; }
+    }
+    private int netServer(int urlPtr) {
+        if (urlPtr == 0) { return -22; }
+        String text = uiString(urlPtr);
+        if (text.length() == 0) { return -22; }
+        String url = text.startsWith("socket://") ? text : "socket://:" + text;
+        int colon = url.lastIndexOf(':');
+        int port = 0;
+        try { port = Integer.parseInt(url.substring(colon + 1)); } catch (Exception e) { }
+        try {
+            StreamConnectionNotifier server = (StreamConnectionNotifier) Connector.open(url);
+            int fd = nextFd++;
+            Hashtable info = new Hashtable();
+            info.put("type", new Integer(SOCK_STREAM));
+            info.put("protocol", new Integer(IPPROTO_TCP));
+            info.put("server", server);
+            info.put("bound", Boolean.TRUE);
+            info.put("listening", Boolean.TRUE);
+            info.put("connected", Boolean.FALSE);
+            info.put("error", new Integer(0));
+            info.put("options", new Hashtable());
+            info.put("localPort", new Integer(port));
+            socketDescriptors.put(new Integer(fd), info);
+            return fd;
+        } catch (Exception e) { return -EADDRINUSE; }
+    }
+    private int netAccept(int fd) {
+        Hashtable info = (Hashtable) socketDescriptors.get(new Integer(fd));
+        if (info == null) { return -ENOTSOCK; }
+        Object server = info.get("server");
+        if (!(server instanceof StreamConnectionNotifier)) { return -22; }
+        try { return registerTcpConnection((SocketConnection) ((StreamConnectionNotifier) server).acceptAndOpen()); }
+        catch (Exception e) { return -1; }
+    }
+    private int netEndpoint(int fd, int hostBuf, int hostSize, int portOut, boolean local) {
+        Hashtable info = (Hashtable) socketDescriptors.get(new Integer(fd));
+        if (info == null) { return -ENOTSOCK; }
+        Object conn = info.get("connection");
+        if (!(conn instanceof SocketConnection)) { return -ENOTSOCK; }
+        SocketConnection socket = (SocketConnection) conn;
+        try {
+            String host = local ? socket.getLocalAddress() : socket.getAddress();
+            int port = local ? socket.getLocalPort() : socket.getPort();
+            if (host == null) { host = ""; }
+            if (hostBuf != 0 && hostSize > 0) { libcWriteCStringN(hostBuf, host, hostSize); }
+            if (portOut != 0 && portOut + 3 < memory.length) { writeIntLE(memory, portOut, port); }
+            return host.length();
+        } catch (Exception e) { return -1; }
     }
     private int procExpandEnv(int textPtr, int buffer, int size) {
         if (textPtr == 0 || buffer == 0 || size <= 0) { return -22; }
@@ -3173,6 +3537,13 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             if (socketInfo.containsKey("datagram")) { try { ((DatagramConnection) socketInfo.get("datagram")).close(); } catch (Exception e) { } }
         }
 
+        Enumeration players = audioPlayers.keys();
+        while (players.hasMoreElements()) {
+            Player player = (Player) audioPlayers.get(players.nextElement());
+            try { player.close(); } catch (Exception e) { }
+        }
+        audioPlayers.clear();
+
         boolean hadScreen = proc != null && proc.screen != null;
         fileDescriptors.clear(); socketDescriptors.clear(); allocatedBlocks.clear(); jmpBufs.clear();
         uiObjects.clear(); uiHandles.clear(); uiEvents.removeAllElements(); uiWaiting = false;
@@ -4120,14 +4491,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             if (stream instanceof InputStream) {
                 try {
                     InputStream is = (InputStream) stream;
-                    int bytesRead = 0;
-                    for (int i = 0; i < count && buf + i < memory.length; i++) {
-                        int b = is.read();
-                        if (b == -1) break;
-                        memory[buf + i] = (byte) b;
-                        bytesRead++;
-                    }
-                    registers[REG_A0] = bytesRead;
+                    int bytesRead = is.read(memory, buf, Math.min(count, memory.length - buf));
+                    registers[REG_A0] = bytesRead < 0 ? 0 : bytesRead;
                 } catch (Exception e) { registers[REG_A0] = -1; }
             } else if (stream instanceof PipeReadEnd) {
                 registers[REG_A0] = ((PipeReadEnd) stream).pipe.read(memory, buf, count);
@@ -4149,6 +4514,16 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             
             registers[REG_A0] = count;
             
+        } else if (socketDescriptors.containsKey(fdKey)) {
+            Hashtable socketInfo = (Hashtable) socketDescriptors.get(fdKey);
+            Object output = socketInfo.get("outputStream");
+            if (!(output instanceof OutputStream)) { registers[REG_A0] = -ENOTSOCK; return; }
+            try {
+                OutputStream os = (OutputStream) output;
+                for (int i = 0; i < count && buf + i < memory.length; i++) { os.write(memory[buf + i]); }
+                os.flush();
+                registers[REG_A0] = count;
+            } catch (Exception e) { registers[REG_A0] = -32; }
         } else if (fileDescriptors.containsKey(fdKey)) {
             Object stream = fileDescriptors.get(fdKey);
             
@@ -4354,7 +4729,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         int type = ((Integer) socketInfo.get("type")).intValue();
         
         // sockaddr_in uses native endian for sin_family and network endian for sin_port.
-        if (sockaddrPtr + 16 > memory.length) { registers[REG_A0] = -14; return; }
+        if (sockaddrPtr < 0 || sockaddrPtr + 16 > memory.length) { registers[REG_A0] = -14; return; }
         String[] peer = readSockAddr(sockaddrPtr);
         if (peer == null) { registers[REG_A0] = -97; return; }
         String host = peer[0], port = peer[1];
@@ -4369,18 +4744,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                 return;
             }
             SocketConnection conn = (SocketConnection) Connector.open("socket://" + host + ":" + port);
-            
-            socketInfo.put("connection", conn);
-            socketInfo.put("connected", Boolean.TRUE);
-            
-            if (type == SOCK_STREAM) {
-                InputStream is = conn.openInputStream();
-                OutputStream os = conn.openOutputStream();
-                
-                fileDescriptors.put(fdKey, is);
-                socketInfo.put("outputStream", os);
-            }
-            
+            registerTcpConnectionOnFd(fd, conn);
             registers[REG_A0] = 0;
         } catch (Exception e) { socketInfo.put("error", new Integer(111)); registers[REG_A0] = -111; }
     }

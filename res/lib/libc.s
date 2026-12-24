@@ -116,6 +116,33 @@
 .equ LIB_GETUID,           LIB_BASE + 99
 .equ LIB_COPY,             LIB_BASE + 100
 .equ LIB_GETPROP,          LIB_BASE + 101
+.equ LIB_PROC_SETENV,      LIB_BASE + 102
+.equ LIB_PROC_REQUEST,     LIB_BASE + 103
+.equ LIB_AUDIO_LOAD,       LIB_BASE + 104
+.equ LIB_AUDIO_PLAY,       LIB_BASE + 105
+.equ LIB_AUDIO_PAUSE,      LIB_BASE + 106
+.equ LIB_AUDIO_VOLUME,     LIB_BASE + 107
+.equ LIB_AUDIO_DURATION,   LIB_BASE + 108
+.equ LIB_AUDIO_TIME,       LIB_BASE + 109
+.equ LIB_PUSH_REGISTER,    LIB_BASE + 110
+.equ LIB_PUSH_UNREGISTER,  LIB_BASE + 111
+.equ LIB_PUSH_LIST,        LIB_BASE + 112
+.equ LIB_PUSH_PENDING,     LIB_BASE + 113
+.equ LIB_PUSH_SET_ALARM,   LIB_BASE + 114
+.equ LIB_HTTP_GET,         LIB_BASE + 115
+.equ LIB_HTTP_POST,        LIB_BASE + 116
+.equ LIB_HTTP_OPEN,        LIB_BASE + 117
+.equ LIB_SET_STDOUT,       LIB_BASE + 118
+.equ LIB_JAVA_CLASS,       LIB_BASE + 119
+.equ LIB_JAVA_NAME,        LIB_BASE + 120
+.equ LIB_JAVA_THREAD,      LIB_BASE + 121
+.equ LIB_JAVA_MIDLET,      LIB_BASE + 122
+.equ LIB_JAVA_MIDLET_INT,  LIB_BASE + 123
+.equ LIB_NET_CONNECT,      LIB_BASE + 124
+.equ LIB_NET_SERVER,       LIB_BASE + 125
+.equ LIB_NET_ACCEPT,       LIB_BASE + 126
+.equ LIB_NET_PEER,         LIB_BASE + 127
+.equ LIB_NET_DEVICE,       LIB_BASE + 128
 
 # ============================================================
 # _start - Entry point (matches the emulator CRT layout):
@@ -252,6 +279,31 @@ LIBWRAP LIB_PROC_REQUEST,    opentty_request
 LIBWRAP LIB_PROC_EXPAND_ENV, opentty_expand_env
 LIBWRAP LIB_COPY,            opentty_copy
 LIBWRAP LIB_GETPROP,         opentty_getprop
+LIBWRAP LIB_AUDIO_LOAD,      opentty_audio_load
+LIBWRAP LIB_AUDIO_PLAY,      opentty_audio_play
+LIBWRAP LIB_AUDIO_PAUSE,     opentty_audio_pause
+LIBWRAP LIB_AUDIO_VOLUME,    opentty_audio_volume
+LIBWRAP LIB_AUDIO_DURATION,  opentty_audio_duration
+LIBWRAP LIB_AUDIO_TIME,      opentty_audio_time
+LIBWRAP LIB_PUSH_REGISTER,   opentty_push_register
+LIBWRAP LIB_PUSH_UNREGISTER, opentty_push_unregister
+LIBWRAP LIB_PUSH_LIST,       opentty_push_list
+LIBWRAP LIB_PUSH_PENDING,    opentty_push_pending
+LIBWRAP LIB_PUSH_SET_ALARM,  opentty_push_set_alarm
+LIBWRAP LIB_HTTP_GET,        opentty_http_get
+LIBWRAP LIB_HTTP_POST,       opentty_http_post
+LIBWRAP LIB_HTTP_OPEN,       opentty_http_open
+LIBWRAP LIB_SET_STDOUT,      opentty_setstdout
+LIBWRAP LIB_JAVA_CLASS,      opentty_java_class
+LIBWRAP LIB_JAVA_NAME,       opentty_java_name
+LIBWRAP LIB_JAVA_THREAD,     opentty_java_thread
+LIBWRAP LIB_JAVA_MIDLET,     opentty_java_midlet
+LIBWRAP LIB_JAVA_MIDLET_INT, opentty_java_midlet_int
+LIBWRAP LIB_NET_CONNECT,     opentty_connect
+LIBWRAP LIB_NET_SERVER,      opentty_server
+LIBWRAP LIB_NET_ACCEPT,      opentty_accept
+LIBWRAP LIB_NET_PEER,        opentty_peer
+LIBWRAP LIB_NET_DEVICE,      opentty_device
 LIBWRAP LIB_SOCKET_READER_START, opentty_socket_reader_start
 LIBWRAP LIB_SOCKET_READER_STOP,  opentty_socket_reader_stop
 
