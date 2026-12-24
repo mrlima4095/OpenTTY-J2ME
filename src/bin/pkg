@@ -81,7 +81,7 @@ if arg[1] == "install" then
             note(":: error installing " .. pkg_name .. ": " .. tostring(err))
             return false
         end
-        note(":: installed " .. pkg_name)
+        note(":: installed " .. pkg.here)
         return true
     end
 
