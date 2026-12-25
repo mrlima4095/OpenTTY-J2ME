@@ -728,11 +728,16 @@ case 'qr': {
     if (!empty($state['qr_at']) && (time() - (int)$state['qr_at']) > PIN_QR_TTL) {
         pin_fail('qr: codigo expirado; gere um novo.');
     }
+    $qrLib = __DIR__ . '/lib/phpqrcode/phpqrcode.php';
+    if (!is_file($qrLib)) { $qrLib = dirname(__DIR__) . '/lib/phpqrcode/phpqrcode.php'; }
+    if (!is_file($qrLib)) {
+        pin_fail('qr: biblioteca de QR ausente no servidor (web/lib/phpqrcode).');
+    }
     header('Content-Type: image/png');
     header('Cache-Control: no-store');
     // phpqrcode emits PHP 8.2+ deprecation notices; never let them corrupt PNG.
     $old = error_reporting(0);
-    require_once __DIR__ . '/lib/phpqrcode/phpqrcode.php';
+    require_once $qrLib;
     QRcode::png(pin_qr_url($state['qr_token']), false, QR_ECLEVEL_L, 4, 2);
     error_reporting($old);
     exit;
