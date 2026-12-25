@@ -112,7 +112,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
 
         String cfg = read("/boot/grub.cfg", globals);
 
-        if (cfg.equals("") || cfg.equals("menuentry \"OpenTTY\" {\n    root=/\n    init=/bin/init\n}")) { Boot("/", "/bin/init"); } 
+        if (cfg.equals("")) { Boot("/", "/bin/init"); } 
         else {
             int count = countbootEntries(cfg);
             if (count == 1) { Hashtable entry = parseBootEntry(cfg); cfg = null; BootEntry(entry); }
