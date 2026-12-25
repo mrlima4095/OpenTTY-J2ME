@@ -717,6 +717,67 @@ case 'pin': {
     break;
 }
 
+case 'related': {
+    $id = preg_replace('/[^0-9]/', '', (string)($_GET['id'] ?? ''));
+    $q = trim((string)($_GET['q'] ?? ''));
+    $items = array();
+    $seen = array();
+    $next = $bm;
+    $logged = pin_logged_user() !== '';
+    if ($logged && $id !== '') {
+        // Pinterest has changed the option name over time; try both shapes.
+        $source = '/pin/' . $id . '/';
+        foreach (array('pin_id', 'id') as $idKey) {
+            $options = array($idKey => $id, 'page_size' => $n);
+            if ($bm !== '') { $options['bookmarks'] = array($bm); }
+            $rr = pin_api_try('RelatedModulesResource', 'www/pin/[id].js', $options, $source);
+            if ($rr === null) { continue; }
+            pin_collect_related($rr['data'] ?? array(), $items, $seen, $n, $id);
+            if (count($items) > 0) {
+                $next = (string)($rr['bookmark'] ?? '');
+                break;
+            }
+        }
+    }
+    if (count($items) === 0) {
+        // Anonymous fallback (and any page where the related resource failed):
+        // Pinterest rejects RelatedModulesResource without a session, so search
+        // using the pin's supplied title/description instead.
+        $next = $bm;
+        if ($q === '' && $id !== '' && $bm === '') {
+            $pin = pin_api_try('PinResource', 'www/pin/[id].js', array('id' => $id), '/pin/' . $id . '/');
+            if ($pin !== null && is_array($pin['data'] ?? null)) {
+                $d = $pin['data'];
+                $q = trim((string)($d['grid_title'] ?? ($d['title'] ?? '')));
+                $desc = trim((string)($d['description'] ?? ''));
+                if ($desc !== '') { $q = $q === '' ? $desc : $q . ' ' . $desc; }
+            }
+        }
+        if ($q === '') { pin_fail('related needs q'); }
+        $tries = 0;
+        while (count($items) < $n && $tries < 6) {
+            $tries++;
+            $options = array('query' => $q, 'scope' => 'pins', 'page_size' => $n);
+            if ($next !== '') { $options['bookmarks'] = array($next); }
+            $rr = pin_api('BaseSearchResource', 'www/search-index/search-page.v2.ts', $options);
+            $results = $rr['data']['results'] ?? array();
+            foreach ($results as $r) {
+                if (($r['type'] ?? '') === 'promotion' || !empty($r['is_promoted'])) { continue; }
+                $rid = pin_numeric_id($r);
+                if ($rid === '' || $rid === $id || isset($seen[$rid])) { continue; }
+                $seen[$rid] = true;
+                $items[] = pin_compact_pin($r);
+                if (count($items) >= $n) { break; }
+            }
+            $next = (string)($rr['bookmark'] ?? '');
+            if ($next === '' || $next === '-end-' || count($results) === 0) { break; }
+        }
+        if ($next === '-end-') { $next = ''; }
+    }
+    pin_emit('pins', $items, $next);
+    break;
+}
+
 case 'qr': {
     // PNG of the active QR login code, small enough for a MIDP screen. The
     // image is generated locally (phpqrcode + GD); the QR URL contains the
