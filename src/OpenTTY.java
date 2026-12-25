@@ -112,58 +112,61 @@ public class OpenTTY extends MIDlet implements CommandListener {
 
         String cfg = read("/boot/grub.cfg", globals);
 
-        int count = countbootEntries(cfg);
-        if (count == 1) { Hashtable entry = parseBootEntry(cfg); cfg = null; BootEntry(entry); }
-        else if (count > 1) { 
-            bootEntries = new Vector();
-            if (cfg.length() == 0) { }
+        if (cfg.equals("")) { Boot("/", "/bin/init"); } 
+        else {
+            int count = countbootEntries(cfg);
+            if (count == 1) { Hashtable entry = parseBootEntry(cfg); cfg = null; BootEntry(entry); }
+            else if (count > 1) { 
+                bootEntries = new Vector();
+                if (cfg.length() == 0) { }
 
-            String[] lines = split(cfg, '\n');
-            Hashtable cur = null;
-            for (int i = 0; i < lines.length; i++) {
-                String line = lines[i].trim();
-                if (line.length() == 0 || line.startsWith("#")) { continue; }
+                String[] lines = split(cfg, '\n');
+                Hashtable cur = null;
+                for (int i = 0; i < lines.length; i++) {
+                    String line = lines[i].trim();
+                    if (line.length() == 0 || line.startsWith("#")) { continue; }
 
-                if (line.startsWith("set ")) { continue; }
-                else if (line.startsWith("menuentry")) {
-                    int q1 = line.indexOf('"'), q2 = q1 >= 0 ? line.indexOf('"', q1 + 1) : -1;
-                    Hashtable entry = new Hashtable();
-                    entry.put("title", q1 >= 0 && q2 > q1 ? line.substring(q1 + 1, q2) : "OpenTTY");
-                    entry.put("root", "/");
-                    entry.put("init", "/bin/init");
-                    cur = entry;
-                    bootEntries.addElement(cur);
-                }
-                else if (cur != null) {
-                    if (line.equals("}")) { cur = null; continue; }
-                    int eq = line.indexOf('=');
-                    if (eq > 0) {
-                        String key = line.substring(0, eq).trim(), val = replace(line.substring(eq + 1).trim(), "\"", "");
-                        if (key.equals("root")) { cur.put("root", val); }
-                        else if (key.equals("init")) { cur.put("init", val.length() == 0 ? "/bin/init" : val); }
+                    if (line.startsWith("set ")) { continue; }
+                    else if (line.startsWith("menuentry")) {
+                        int q1 = line.indexOf('"'), q2 = q1 >= 0 ? line.indexOf('"', q1 + 1) : -1;
+                        Hashtable entry = new Hashtable();
+                        entry.put("title", q1 >= 0 && q2 > q1 ? line.substring(q1 + 1, q2) : "OpenTTY");
+                        entry.put("root", "/");
+                        entry.put("init", "/bin/init");
+                        cur = entry;
+                        bootEntries.addElement(cur);
+                    }
+                    else if (cur != null) {
+                        if (line.equals("}")) { cur = null; continue; }
+                        int eq = line.indexOf('=');
+                        if (eq > 0) {
+                            String key = line.substring(0, eq).trim(), val = replace(line.substring(eq + 1).trim(), "\"", "");
+                            if (key.equals("root")) { cur.put("root", val); }
+                            else if (key.equals("init")) { cur.put("init", val.length() == 0 ? "/bin/init" : val); }
+                        }
                     }
                 }
+                cfg = null; 
+
+                List menu = new List("Boot Menu", List.IMPLICIT);
+                menu.addCommand(new Command("Boot", Command.OK, 1));
+                menu.addCommand(new Command("Manual Boot", Command.ITEM, 2));
+                menu.addCommand(new Command("Exit", Command.EXIT, 3));
+                menu.setSelectCommand(List.SELECT_COMMAND);
+                menu.setCommandListener(this);
+
+                cfg = read("/boot/grub.cfg", globals);
+
+                for (int i = 0; i < bootEntries.size(); i++) {
+                    Hashtable e = (Hashtable) bootEntries.elementAt(i);
+                    Object title = e.get("title");
+                    menu.append(title != null ? (String) title : ("Entry " + i), null);
+                }
+
+                display.setCurrent(menu);
             }
-            cfg = null; 
-
-            List menu = new List("Boot Menu", List.IMPLICIT);
-            menu.addCommand(new Command("Boot", Command.OK, 1));
-            menu.addCommand(new Command("Manual Boot", Command.ITEM, 2));
-            menu.addCommand(new Command("Exit", Command.EXIT, 3));
-            menu.setSelectCommand(List.SELECT_COMMAND);
-            menu.setCommandListener(this);
-
-            cfg = read("/boot/grub.cfg", globals);
-
-            for (int i = 0; i < bootEntries.size(); i++) {
-                Hashtable e = (Hashtable) bootEntries.elementAt(i);
-                Object title = e.get("title");
-                menu.append(title != null ? (String) title : ("Entry " + i), null);
-            }
-
-            display.setCurrent(menu);
+            else { cfg = null; BootEntry(null); }
         }
-        else { cfg = null; BootEntry(null); }
     }
     public void Boot(String root, String init) {
         try {
