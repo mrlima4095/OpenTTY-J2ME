@@ -366,6 +366,17 @@ function pin_state_merge_cookies($cookies) {
     pin_state_save($state);
 }
 
+/** Reads resource_response from a POST mutation, aborting with Pinterest's own error text. */
+function pin_json_resource($res, $fallback) {
+    $json = json_decode((string)($res['body'] ?? ''), true);
+    $rr = (is_array($json) && isset($json['resource_response'])) ? $json['resource_response'] : array();
+    if (($rr['status'] ?? '') !== 'success') {
+        $msg = trim((string)($rr['error']['message_detail'] ?? ($rr['error']['message'] ?? ($rr['message'] ?? ''))));
+        pin_fail($msg !== '' ? $msg : $fallback);
+    }
+    return $rr;
+}
+
 /**
  * Translates Pinterest's internal error codes into short Portuguese messages.
  * Code 3051 + HTTP 429 is Pinterest's anti-bot/rate-limit response; it is not
@@ -1005,6 +1016,101 @@ case 'home': {
     pin_emit('pins', $items, $next, array(
         'u' => array('us' => pin_logged_user()),
     ));
+    break;
+}
+
+case 'myboards': {
+    // Boards owned by the logged-in account (uses the authenticated cookie jar).
+    pin_require_login();
+    $u = pin_logged_user();
+    $options = array(
+        'username' => $u, 'field_set_key' => 'profile_grid_item',
+        'filter_stories' => false, 'sort' => 'last_pinned_to', 'page_size' => $n,
+    );
+    if ($bm !== '') { $options['bookmarks'] = array($bm); }
+    $rr = pin_api('BoardsFeedResource', 'www/[username].js', $options);
+    $items = array();
+    foreach (($rr['data'] ?? array()) as $b) {
+        $type = (string)($b['type'] ?? '');
+        if ($type === '' || $type === 'board') { $items[] = pin_compact_board($b); }
+    }
+    pin_emit('boards', $items, $rr['bookmark'] ?? '');
+    break;
+}
+
+case 'boardsave': {
+    // Repin an existing pin into one of the account's boards (or Quick Saves).
+    pin_require_login();
+    $bid = preg_replace('/[^0-9]/', '', (string)pin_param('board_id'));
+    $pid = preg_replace('/[^0-9]/', '', (string)pin_param('pin_id'));
+    if ($pid === '') { pin_fail('missing pin_id'); }
+    $options = array('pin_id' => $pid);
+    if ($bid !== '') { $options['board_id'] = $bid; }
+    $res = pin_resource_action('RepinResource', 'create', $options,
+        pin_state_cookies(), '/', 'www/[username]/[slug].js');
+    $rr = pin_json_resource($res, 'could not save pin');
+    $d = $rr['data'] ?? array();
+    if (!is_array($d) || empty($d['id'])) { pin_fail('save did not return a pin'); }
+    pin_state_merge_cookies($res['cookies']);
+    pin_emit('save', array(pin_compact_pin($d)), '', array(
+        'new_pin_id' => (string)$d['id'], 'board_id' => $bid,
+    ));
+    break;
+}
+
+case 'boardcreate': {
+    pin_require_login();
+    $name = trim((string)pin_param('name'));
+    if ($name === '') { pin_fail('missing name'); }
+    $description = trim((string)pin_param('description'));
+    $privacy = strtolower((string)pin_param('privacy', 'public'));
+    if (!in_array($privacy, array('public', 'secret'), true)) { $privacy = 'public'; }
+    $options = array('name' => pin_trim($name, 180), 'privacy' => $privacy);
+    if ($description !== '') { $options['description'] = pin_trim($description, 500); }
+    $res = pin_resource_action('BoardResource', 'create', $options,
+        pin_state_cookies(), '/', 'www/[username]/[slug].js');
+    $rr = pin_json_resource($res, 'could not create board');
+    $d = $rr['data'] ?? array();
+    if (!is_array($d) || empty($d['id'])) { pin_fail('board creation did not return an id'); }
+    pin_state_merge_cookies($res['cookies']);
+    pin_emit('board', array(), '', array('b' => pin_compact_board($d)));
+    break;
+}
+
+case 'boardedit': {
+    pin_require_login();
+    $bid = preg_replace('/[^0-9]/', '', (string)pin_param('board_id'));
+    if ($bid === '') { pin_fail('missing board_id'); }
+    $options = array('board_id' => $bid);
+    if (pin_has_param('name')) { $options['name'] = pin_trim((string)pin_param('name'), 180); }
+    if (pin_has_param('description')) { $options['description'] = pin_trim((string)pin_param('description'), 500); }
+    if (pin_has_param('privacy')) {
+        $privacy = strtolower((string)pin_param('privacy'));
+        if (in_array($privacy, array('public', 'secret'), true)) { $options['privacy'] = $privacy; }
+    }
+    if (count($options) < 2) { pin_fail('nothing to update'); }
+    $source = '/' . pin_logged_user() . '/';
+    $res = pin_resource_action('BoardResource', 'update', $options,
+        pin_state_cookies(), $source, 'www/[username]/[slug].js');
+    $rr = pin_json_resource($res, 'could not update board');
+    $d = $rr['data'] ?? array();
+    if (!is_array($d)) { $d = array(); }
+    $d['id'] = $bid;
+    pin_state_merge_cookies($res['cookies']);
+    pin_emit('board', array(), '', array('b' => pin_compact_board($d)));
+    break;
+}
+
+case 'boarddelete': {
+    pin_require_login();
+    $bid = preg_replace('/[^0-9]/', '', (string)pin_param('board_id'));
+    if ($bid === '') { pin_fail('missing board_id'); }
+    $source = '/' . pin_logged_user() . '/';
+    $res = pin_resource_action('BoardResource', 'delete', array('board_id' => $bid),
+        pin_state_cookies(), $source, 'www/[username]/[slug].js');
+    pin_json_resource($res, 'could not delete board');
+    pin_state_merge_cookies($res['cookies']);
+    pin_emit('boarddelete', array(), '', array('board_id' => $bid));
     break;
 }
 
