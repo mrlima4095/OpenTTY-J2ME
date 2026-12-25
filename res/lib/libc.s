@@ -575,4 +575,21 @@ brk:
     ecall
     ret
 
+# opentty_call(lib_id, int args[7]) - invoke any LIB_BASE+N library entry with
+# up to seven integer arguments (used by the c4 interpreter's generic call
+# opcode).  Arguments are passed in a0..a6 and the id in a7.
+.globl opentty_call
+opentty_call:
+    mv      t0, a0
+    lw      a0, 0(a1)
+    lw      a1, 4(a1)
+    lw      a2, 8(a1)
+    lw      a3, 12(a1)
+    lw      a4, 16(a1)
+    lw      a5, 20(a1)
+    lw      a6, 24(a1)
+    mv      a7, t0
+    ecall
+    ret
+
 .end

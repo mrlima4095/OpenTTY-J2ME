@@ -1,0 +1,56 @@
+#ifndef OPENTTY_LCDUI_H
+#define OPENTTY_LCDUI_H
+
+/* LCDUI constants for c4 and c4cc programs. Function calls are resolved by the
+ * guest runtime (res/lib/libc.s + src/ELF.java); include this header to get the
+ * LCDUI_* constants and enable the lcdui_* library calls in c4cc. */
+
+#define LCDUI_FORM 1
+#define LCDUI_LIST 2
+#define LCDUI_TEXTBOX 3
+#define LCDUI_ALERT 4
+
+#define LCDUI_LIST_IMPLICIT 0
+#define LCDUI_LIST_EXCLUSIVE 1
+#define LCDUI_LIST_MULTIPLE 2
+
+#define LCDUI_TEXT_ANY 0
+#define LCDUI_TEXT_PASSWORD 1
+
+#define LCDUI_ALERT_INFO 0
+#define LCDUI_ALERT_WARNING 1
+#define LCDUI_ALERT_ERROR 2
+#define LCDUI_ALERT_ALARM 3
+#define LCDUI_ALERT_CONFIRMATION 4
+
+#define LCDUI_CHOICE_EXCLUSIVE 0
+#define LCDUI_CHOICE_MULTIPLE 1
+#define LCDUI_CHOICE_POPUP 2
+
+#define LCDUI_LAYOUT_DEFAULT 0
+#define LCDUI_LAYOUT_LEFT 1
+#define LCDUI_LAYOUT_RIGHT 2
+#define LCDUI_LAYOUT_CENTER 3
+#define LCDUI_LAYOUT_VCENTER 16
+#define LCDUI_LAYOUT_BOTTOM 32
+#define LCDUI_LAYOUT_TOP 64
+#define LCDUI_LAYOUT_NEWLINE_BEFORE 256
+#define LCDUI_LAYOUT_NEWLINE_AFTER 512
+#define LCDUI_LAYOUT_EXPAND 2048
+#define LCDUI_LAYOUT_VEXPAND 4096
+
+#define LCDUI_COMMAND_BACK 1
+#define LCDUI_COMMAND_OK 2
+#define LCDUI_COMMAND_CANCEL 3
+#define LCDUI_COMMAND_HELP 4
+#define LCDUI_COMMAND_STOP 5
+#define LCDUI_COMMAND_EXIT 6
+#define LCDUI_COMMAND_ITEM 7
+#define LCDUI_COMMAND_SCREEN 8
+
+#define LCDUI_EVENT_COMMAND 1
+#define LCDUI_EVENT_LIST_SELECT 2
+#define LCDUI_EVENT_ITEM_COMMAND 3
+#define LCDUI_EVENT_ITEM_STATE 4
+
+#endif

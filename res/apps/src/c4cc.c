@@ -4,14 +4,16 @@
  * Use:   c4cc source.c [output]
  *
  * This deliberately implements a useful subset, not ISO C: one int main,
- * int/char/pointer locals, expressions, if/else, while, selected OpenTTY
- * calls, and a small line-oriented preprocessor (#define/#undef/#if/#ifdef/
- * #ifndef/#elif/#else/#endif/#error, object-like macro expansion). The
- * include pass splices quoted #include fragments first.  See docs/ELF/README.md.
+ * int/char/pointer locals, expressions, if/else, while, libc plus lcdui_ and
+ * opentty_ calls, and a small line-oriented preprocessor (#define/#undef/
+ * #if/#ifdef/#ifndef/#elif/#else/#endif/#error, object-like macro expansion).
+ * The include pass splices quoted #include fragments, resolved next to the
+ * source or under /lib/ (pkg-installed header fragments). See docs/ELF/README.md.
  */
 int open(const char *p, int f, int m); int read(int f, void *b, int n);
 int write(int f, const void *b, int n); int close(int f); void *malloc(int n);
 int printf(const char *f, ...);
+void free(void *p);
 int opentty_setproc(const char *key, ...);
 
 #define BASE 0x10000
@@ -98,7 +100,86 @@ void call(char *name)
   else if(same(name,"read")) id=63;
   else if(same(name,"write")) id=64;
   else if(same(name,"close")) id=57;
-  else {error("unsupported call (puts, putchar, printf, malloc, free, memset, open, read, write, close)");return;}
+  else if(same(name,"graphics_taskmngr")) id=1052;
+  else if(same(name,"lcdui_add_command")) id=1044;
+  else if(same(name,"lcdui_alert")) id=1072;
+  else if(same(name,"lcdui_append_button")) id=1085;
+  else if(same(name,"lcdui_append_choice")) id=1080;
+  else if(same(name,"lcdui_append_field")) id=1041;
+  else if(same(name,"lcdui_append_gauge")) id=1074;
+  else if(same(name,"lcdui_append_image")) id=1078;
+  else if(same(name,"lcdui_append_spacer")) id=1077;
+  else if(same(name,"lcdui_append_text")) id=1040;
+  else if(same(name,"lcdui_choice_append")) id=1081;
+  else if(same(name,"lcdui_choice_count")) id=1084;
+  else if(same(name,"lcdui_choice_selected")) id=1082;
+  else if(same(name,"lcdui_choice_set_selected")) id=1083;
+  else if(same(name,"lcdui_clear")) id=1049;
+  else if(same(name,"lcdui_command")) id=1043;
+  else if(same(name,"lcdui_delete")) id=1091;
+  else if(same(name,"lcdui_destroy")) id=1051;
+  else if(same(name,"lcdui_display")) id=1045;
+  else if(same(name,"lcdui_get_current")) id=1088;
+  else if(same(name,"lcdui_get_gauge")) id=1076;
+  else if(same(name,"lcdui_get_label")) id=1090;
+  else if(same(name,"lcdui_get_text")) id=1047;
+  else if(same(name,"lcdui_insert_text")) id=1092;
+  else if(same(name,"lcdui_item_command")) id=1086;
+  else if(same(name,"lcdui_list_append")) id=1042;
+  else if(same(name,"lcdui_list_append_image")) id=1079;
+  else if(same(name,"lcdui_list_selected")) id=1094;
+  else if(same(name,"lcdui_new")) id=1039;
+  else if(same(name,"lcdui_set_default_command")) id=1087;
+  else if(same(name,"lcdui_set_font")) id=1095;
+  else if(same(name,"lcdui_set_gauge")) id=1075;
+  else if(same(name,"lcdui_set_label")) id=1058;
+  else if(same(name,"lcdui_set_layout")) id=1096;
+  else if(same(name,"lcdui_set_text")) id=1046;
+  else if(same(name,"lcdui_set_ticker")) id=1073;
+  else if(same(name,"lcdui_set_title")) id=1048;
+  else if(same(name,"lcdui_show_alert")) id=1097;
+  else if(same(name,"lcdui_size")) id=1093;
+  else if(same(name,"lcdui_vibrate")) id=1089;
+  else if(same(name,"lcdui_wait_event")) id=1050;
+  else if(same(name,"opentty_accept")) id=1126;
+  else if(same(name,"opentty_audio_duration")) id=1108;
+  else if(same(name,"opentty_audio_load")) id=1104;
+  else if(same(name,"opentty_audio_pause")) id=1106;
+  else if(same(name,"opentty_audio_play")) id=1105;
+  else if(same(name,"opentty_audio_time")) id=1109;
+  else if(same(name,"opentty_audio_volume")) id=1107;
+  else if(same(name,"opentty_connect")) id=1124;
+  else if(same(name,"opentty_copy")) id=1100;
+  else if(same(name,"opentty_device")) id=1128;
+  else if(same(name,"opentty_expand_env")) id=1059;
+  else if(same(name,"opentty_getenv")) id=1057;
+  else if(same(name,"opentty_getprop")) id=1101;
+  else if(same(name,"opentty_http_get")) id=1115;
+  else if(same(name,"opentty_http_open")) id=1117;
+  else if(same(name,"opentty_http_post")) id=1116;
+  else if(same(name,"opentty_java_class")) id=1119;
+  else if(same(name,"opentty_java_midlet")) id=1122;
+  else if(same(name,"opentty_java_midlet_int")) id=1123;
+  else if(same(name,"opentty_java_name")) id=1120;
+  else if(same(name,"opentty_java_thread")) id=1121;
+  else if(same(name,"opentty_peer")) id=1127;
+  else if(same(name,"opentty_push_list")) id=1112;
+  else if(same(name,"opentty_push_pending")) id=1113;
+  else if(same(name,"opentty_push_register")) id=1110;
+  else if(same(name,"opentty_push_set_alarm")) id=1114;
+  else if(same(name,"opentty_push_unregister")) id=1111;
+  else if(same(name,"opentty_request")) id=1103;
+  else if(same(name,"opentty_server")) id=1125;
+  else if(same(name,"opentty_setenv")) id=1102;
+  else if(same(name,"opentty_setproc")) id=1053;
+  else if(same(name,"opentty_setstdout")) id=1118;
+  else if(same(name,"opentty_shell")) id=1056;
+  else if(same(name,"opentty_socket_reader_start")) id=1064;
+  else if(same(name,"opentty_socket_reader_stop")) id=1065;
+  else if(same(name,"opentty_spawn")) id=1054;
+  else if(same(name,"opentty_su")) id=1129;
+  else if(same(name,"opentty_waitpid")) id=1055;
+  else {error("unsupported call (puts, putchar, printf, malloc, free, memset, open, read, write, close, lcdui_*, opentty_*)");return;}
   ecall(id);
 }
 void primary()
@@ -133,12 +214,55 @@ void statement()
 }
 
 int copyname(char *out,char *in) { int n=0; while(in[n]) {out[n]=in[n];n++;} out[n]=0;return n; }
+int try_source(char *path,int depth,int *used);
+int sourcefile(char *path,int depth,int *used);
 /* Load source and splice quoted includes.  Direct absolute paths work; relative
- * names are resolved next to the including file.  Splicing is textual; macro
+ * names are resolved next to the including file, then under /lib/ (where pkg
+ * installs the OpenTTY and LCDUI header fragments).  Splicing is textual; macro
  * expansion happens in the preprocessor pass below. */
+int splice_source(char *path,char *b,int n,int depth,int *used)
+{ int i,j,k,bol; char full[256];
+  bol=1;
+  for(i=0;i<n&&!failed;) {
+    if(bol&&(b[i]==' '||b[i]=='\t')) {if(*used>=MAXSRC-1){error("combined source is too large");break;}src[(*used)++]=b[i++];continue;}
+    if(bol&&b[i]=='#') {
+      j=i+1;while(b[j]==' '||b[j]=='\t')j++;
+      if(b[j]=='i'&&b[j+1]=='n'&&b[j+2]=='c'&&b[j+3]=='l'&&b[j+4]=='u'&&b[j+5]=='d'&&b[j+6]=='e') {
+        j+=7;while(b[j]==' '||b[j]=='\t')j++;
+        if(b[j]=='<'){error("system headers are not supported; use a quoted c4cc include fragment");break;}
+        if(b[j]!='"'){error("expected quoted include path");break;}
+        j++;k=0;
+        while(b[j]&&b[j]!='"'&&k<240)full[k++]=b[j++];
+        full[k]=0;
+        if(b[j]!='"'){error("unterminated include path");break;}
+        if(full[0]=='/') { if(!sourcefile(full,depth+1,used))break; }
+        else {
+          int len=0,r; char q[256];
+          while(path[len])len++;while(len&&path[len-1]!='/')len--;
+          if(len+k>=250){error("include path is too long");break;}
+          for(j=0;j<len;j++)q[j]=path[j];
+          for(j=0;j<k;j++)q[len+j]=full[j];
+          q[len+k]=0;
+          r=try_source(q,depth+1,used);
+          if(r==-1) {
+            copyname(q,"/lib/"); copyname(q+5,full);
+            r=try_source(q,depth+1,used);
+          }
+          if(r==-1){error("cannot open source or include");break;}
+          if(!r)break;
+        }
+        while(b[i]&&b[i]!='\n')i++;continue;
+      } else {while(b[i]&&b[i]!='\n'){if(*used>=MAXSRC-1){error("combined source is too large");break;}src[(*used)++]=b[i++];}if(*used<MAXSRC-1){src[(*used)++]=b[i];}bol=(b[i]=='\n');i++;continue;}
+    }
+    if(*used>=MAXSRC-1){error("combined source is too large");break;}
+    src[(*used)++]=b[i];bol=b[i++]=='\n';
+  }
+  return !failed;
+}
+int try_source(char *path,int depth,int *used)
+{ int fd,n; char *b; if(depth>8){error("include nesting is too deep");return 0;} b=malloc(MAXSRC); if(!b){error("out of memory reading source");return 0;} fd=open(path,0,0); if(fd<0){free(b);return -1;} n=read(fd,b,MAXSRC-1); close(fd); if(n<0){free(b);error("cannot read source or include");return 0;} b[n]=0; n=splice_source(path,b,n,depth,used); free(b); return n; }
 int sourcefile(char *path,int depth,int *used)
-{ int fd,n,i,j,k,bol; char *b,*full; if(depth>8){error("include nesting is too deep");return 0;} b=malloc(MAXSRC);full=malloc(256);if(!b||!full){error("out of memory reading source");return 0;} fd=open(path,0,0);if(fd<0){error("cannot open source or include");return 0;}n=read(fd,b,MAXSRC-1);close(fd);if(n<0){error("cannot read source or include");return 0;}b[n]=0;bol=1;
- for(i=0;i<n&&!failed;) { if(bol&&(b[i]==' '||b[i]=='\t')) {if(*used>=MAXSRC-1){error("combined source is too large");break;}src[(*used)++]=b[i++];continue;} if(bol&&b[i]=='#') {j=i+1;while(b[j]==' '||b[j]=='\t')j++;if(b[j]=='i'&&b[j+1]=='n'&&b[j+2]=='c'&&b[j+3]=='l'&&b[j+4]=='u'&&b[j+5]=='d'&&b[j+6]=='e'){j+=7;while(b[j]==' '||b[j]=='\t')j++;if(b[j]=='<'){error("system headers are not supported; use a quoted c4cc include fragment");break;}if(b[j]!='"'){error("expected quoted include path");break;}j++;k=0;while(b[j]&&b[j]!='"'&&k<240)full[k++]=b[j++];full[k]=0;if(b[j]!='"'){error("unterminated include path");break;} if(full[0]!='/'){int base=k,len=0;while(path[len])len++;while(len&&path[len-1]!='/')len--;if(len+base>=255){error("include path is too long");break;}{char q[256];for(j=0;j<len;j++)q[j]=path[j];for(j=0;j<base;j++)q[len+j]=full[j];q[len+j]=0;copyname(full,q);} } if(!sourcefile(full,depth+1,used))break;while(b[i]&&b[i]!='\n')i++;continue;} else {while(b[i]&&b[i]!='\n'){if(*used>=MAXSRC-1){error("combined source is too large");break;}src[(*used)++]=b[i++];}if(*used<MAXSRC-1){src[(*used)++]=b[i];}bol=(b[i]=='\n');i++;continue;} } if(*used>=MAXSRC-1){error("combined source is too large");break;}src[(*used)++]=b[i];bol=b[i++]=='\n'; } return !failed; }
+{ int r=try_source(path,depth,used); if(r==-1){error("cannot open source or include");return 0;} return r; }
 
 /* --- minimal line-oriented preprocessor -----------------------------------
  * Each input line becomes exactly one output line (skipped text collapses to

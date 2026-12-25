@@ -1,21 +1,22 @@
-/* c4.c - "C in four functions", port de Robert Swierczek (github.com/rswier/c4)
- * para o emulador ELF RV32IM do OpenTTY.
+/* c4.c - "C in four functions" by Robert Swierczek (github.com/rswier/c4),
+ * ported to the OpenTTY RV32IM ELF emulator.
  *
- * Ajustes do port:
- *   - remove #include's de sistema e o "#define int long long": no RV32IM
- *     int ja' e' 32 bits e 5 pools de 256KB nao cabem na RAM fixa de 1MB;
- *   - poolsz reduzido para 60KB (5 x 60KB = 300KB, dentro do heap de 64KB/regiao);
- *   - as funcoes open/read/close/malloc/free/memset/memcmp/printf/exit sao
- *     resolvidas pela libc do emulador (res/lib/libc.s + src/ELF.java).
+ * Port notes:
+ *   - system #include's and "#define int long long" are omitted: on RV32IM int
+ *     is already 32 bits and five 256KB pools do not fit in the fixed 1MB RAM;
+ *   - poolsz is 60KB (5 x 60KB = 300KB, inside the emulator's heap regions);
+ *   - libc functions are resolved by the guest runtime (res/lib/libc.s +
+ *     src/ELF.java), including the lcdui_* and opentty_* library calls;
+ *   - a small preprocessor handles quoted #include (next to the source or
+ *     under /lib/), object-like #define constants, #undef, #ifdef/#ifndef/
+ *     #if/#else/#endif before parsing, so programs can use the pkg-installed
+ *     /lib/opentty.h and /lib/lcdui.h header fragments.
  *
- * Compilar:
- *   ./build-elf.sh res/apps/src/c4.c -stdlib -o res/apps/dist/c4
- *
- * Uso no dispositivo: c4 /tmp/prog.c   (o programa interpretado so' pode usar
- * as builtins open/read/close/printf/malloc/free/memset/memcmp/exit).
+ * Build: ./build-elf.sh res/apps/src/c4.c -stdlib -o res/apps/dist/c4
+ * Usage: c4 [-s] [-d] /tmp/prog.c
  */
 int printf(const char *fmt, ...);
-int open(const char *path, int flags);
+int open(const char *path, int flags, int mode);
 int read(int fd, void *buf, int count);
 int close(int fd);
 void *malloc(int size);
@@ -24,6 +25,7 @@ int memset(void *dst, int c, int n);
 int memcmp(const void *a, const void *b, int n);
 void exit(int status);
 int opentty_setproc(const char *key, ...);
+int opentty_call(int id, int *args);
 
 char *p, *lp, // current position in source code
      *data;   // data/bss pointer
@@ -41,7 +43,7 @@ int *e, *le,  // current position in emitted code
 
 // tokens and classes (operators last and in precedence order)
 enum {
-  Num = 128, Fun, Sys, Glo, Loc, Id,
+  Num = 128, Fun, Sys, Lib, Glo, Loc, Id,
   Char, Else, Enum, If, Int, Return, Sizeof, While,
   Assign, Cond, Lor, Lan, Or, Xor, And, Eq, Ne, Lt, Gt, Le, Ge, Shl, Shr, Add, Sub, Mul, Div, Mod, Inc, Dec, Brak
 };
@@ -49,13 +51,226 @@ enum {
 // opcodes
 enum { LEA ,IMM ,JMP ,JSR ,BZ  ,BNZ ,ENT ,ADJ ,LEV ,LI  ,LC  ,SI  ,SC  ,PSH ,
        OR  ,XOR ,AND ,EQ  ,NE  ,LT  ,GT  ,LE  ,GE  ,SHL ,SHR ,ADD ,SUB ,MUL ,DIV ,MOD ,
-       OPEN,READ,CLOS,PRTF,MALC,FREE,MSET,MCMP,EXIT };
+       OPEN,READ,CLOS,PRTF,MALC,FREE,MSET,MCMP,EXIT,LIBCALL };
 
 // types
 enum { CHAR, INT, PTR };
 
 // identifier offsets (since we can't create an ident struct)
 enum { Tk, Hash, Name, Class, Type, Val, HClass, HType, HVal, Idsz };
+
+// --- minimal line-oriented preprocessor -----------------------------------
+// Resolves quoted #include (next to the source, then /lib/), registers
+// object-like #define constants in the symbol table, and handles conditional
+// directives.  Each skipped or directive line emits one newline so line
+// numbers in diagnostics stay aligned with the source.
+#define PPSRC 32768
+#define MAXINC 4
+#define MAXIF 16
+
+char *libnames =
+  "graphics_taskmngr"
+  "lcdui_add_command"
+  "lcdui_alert"
+  "lcdui_append_button"
+  "lcdui_append_choice"
+  "lcdui_append_field"
+  "lcdui_append_gauge"
+  "lcdui_append_image"
+  "lcdui_append_spacer"
+  "lcdui_append_text"
+  "lcdui_choice_append"
+  "lcdui_choice_count"
+  "lcdui_choice_selected"
+  "lcdui_choice_set_selected"
+  "lcdui_clear"
+  "lcdui_command"
+  "lcdui_delete"
+  "lcdui_destroy"
+  "lcdui_display"
+  "lcdui_get_current"
+  "lcdui_get_gauge"
+  "lcdui_get_label"
+  "lcdui_get_text"
+  "lcdui_insert_text"
+  "lcdui_item_command"
+  "lcdui_list_append"
+  "lcdui_list_append_image"
+  "lcdui_list_selected"
+  "lcdui_new"
+  "lcdui_set_default_command"
+  "lcdui_set_font"
+  "lcdui_set_gauge"
+  "lcdui_set_label"
+  "lcdui_set_layout"
+  "lcdui_set_text"
+  "lcdui_set_ticker"
+  "lcdui_set_title"
+  "lcdui_show_alert"
+  "lcdui_size"
+  "lcdui_vibrate"
+  "lcdui_wait_event"
+  "opentty_accept"
+  "opentty_audio_duration"
+  "opentty_audio_load"
+  "opentty_audio_pause"
+  "opentty_audio_play"
+  "opentty_audio_time"
+  "opentty_audio_volume"
+  "opentty_connect"
+  "opentty_copy"
+  "opentty_device"
+  "opentty_expand_env"
+  "opentty_getenv"
+  "opentty_getprop"
+  "opentty_http_get"
+  "opentty_http_open"
+  "opentty_http_post"
+  "opentty_java_class"
+  "opentty_java_midlet"
+  "opentty_java_midlet_int"
+  "opentty_java_name"
+  "opentty_java_thread"
+  "opentty_peer"
+  "opentty_push_list"
+  "opentty_push_pending"
+  "opentty_push_register"
+  "opentty_push_set_alarm"
+  "opentty_push_unregister"
+  "opentty_request"
+  "opentty_server"
+  "opentty_setenv"
+  "opentty_setproc"
+  "opentty_setstdout"
+  "opentty_shell"
+  "opentty_socket_reader_start"
+  "opentty_socket_reader_stop"
+  "opentty_spawn"
+  "opentty_su"
+  "opentty_waitpid";
+int libids[] = {
+  1052, 1044, 1072, 1085, 1080, 1041, 1074, 1078, 1077, 1040, 1081, 1084, 1082, 1083, 1049, 1043, 1091, 1051, 1045, 1088, 1076, 1090, 1047, 1092, 1086, 1042, 1079, 1094, 1039, 1087, 1095, 1075, 1058, 1096, 1046, 1073, 1048, 1097, 1093, 1089, 1050, 1126, 1108, 1104, 1106, 1105, 1109, 1107, 1124, 1100, 1128, 1059, 1057, 1101, 1115, 1117, 1116, 1119, 1122, 1123, 1120, 1121, 1127, 1112, 1113, 1110, 1114, 1111, 1103, 1125, 1102, 1053, 1118, 1056, 1064, 1065, 1054, 1129, 1055, 0
+};
+
+int ifact[MAXIF], iftake[MAXIF], ifpar[MAXIF], iftop;
+
+int pp_alpha(int c) { return (c>='a'&&c<='z')||(c>='A'&&c<='Z')||c=='_'; }
+int pp_alnum(int c) { return pp_alpha(c)||(c>='0'&&c<='9'); }
+int pp_hexc(int c) { return (c>='0'&&c<='9')?c-'0':((c>='a'&&c<='f')?c-'a'+10:((c>='A'&&c<='F')?c-'A'+10:-1)); }
+int pp_sp(char *s,int i) { while(s[i]==' '||s[i]=='\t'||s[i]=='\r')i++; return i; }
+int pp_word(char *s,int i,char *w)
+{ int k=0; while(pp_alnum(s[i])&&k<31) w[k++]=s[i++]; w[k]=0; return i; }
+int pp_same(char *a,char *b) { int k=0; while(a[k]&&a[k]==b[k])k++; return !a[k]&&!b[k]; }
+int pp_hash(char *s) { int h=s[0],k=0; while(pp_alnum(s[k])) h=h*147+s[k++]; return (h<<6)+k; }
+int pp_active(void) { return !iftop||ifact[iftop-1]; }
+void pp_push(int t,int par)
+{ if(iftop>=MAXIF){printf("too many nested #if directives\n");exit(-1);}
+  ifact[iftop]=t; iftake[iftop]=t; ifpar[iftop]=par; iftop++; }
+int pp_number(char *s,int *v)
+{ int n=0,sign=1,k=pp_sp(s,0);
+  if(s[k]=='-'){sign=-1;k++;} else if(s[k]=='+')k++;
+  if(s[k]=='0'&&(s[k+1]=='x'||s[k+1]=='X')) {
+    k+=2; if(pp_hexc(s[k])<0)return 0;
+    while(pp_hexc(s[k])>=0) n=n*16+pp_hexc(s[k++]);
+  } else {
+    if(s[k]<'0'||s[k]>'9')return 0;
+    while(s[k]>='0'&&s[k]<='9') n=n*10+s[k++]-'0';
+  }
+  *v=sign*n; return 1;
+}
+int pp_defined(char *name)
+{ int *s=sym; while(s[Tk]) { if(s[Class]==Num&&pp_same((char *)s[Name],name)) return 1; s+=Idsz; } return 0; }
+void pp_define(char *name,int val)
+{ int *s=sym,h=pp_hash(name),k=0; char *copy;
+  while(s[Tk]) { if(s[Class]==Num&&pp_same((char *)s[Name],name)) {s[Val]=val;return;} s+=Idsz; }
+  while(name[k])k++; copy=malloc(k+1);
+  if(!copy){printf("out of memory defining macro\n");exit(-1);}
+  for(k=0;name[k];k++)copy[k]=name[k]; copy[k]=0;
+  s[Tk]=Id; s[Hash]=h; s[Name]=(int)copy; s[Class]=Num; s[Type]=INT; s[Val]=val;
+}
+int pp_if(char *s)
+{ char w[32]; int v=0,neg=0,k;
+  s+=pp_sp(s,0); if(s[0]=='!'){neg=1;s+=pp_sp(s,1);}
+  k=pp_word(s,0,w);
+  if(pp_same(w,"defined")) {
+    k=pp_sp(s,k); if(s[k]=='(')k=pp_sp(s,k+1);
+    k=pp_word(s,k,w); v=pp_defined(w);
+  } else if(!pp_number(s,&v)) { printf("bad #if expression\n"); exit(-1); }
+  return neg?!v:v;
+}
+int load_source(char *path,char *out,int cap,int *used,int depth);
+int load_include(char *path,char *name,char *out,int cap,int *used,int depth)
+{ int len=0,j; char q[256];
+  if(name[0]=='/') return load_source(name,out,cap,used,depth+1);
+  while(path[len])len++; while(len&&path[len-1]!='/')len--;
+  if(len>=240){printf("include path is too long\n");return 0;}
+  for(j=0;j<len;j++)q[j]=path[j];
+  for(j=0;name[j]&&len+j<250;j++)q[len+j]=name[j];
+  q[len+j]=0;
+  { int fd=open(q,0,0); if(fd>=0){close(fd); return load_source(q,out,cap,used,depth+1);} }
+  q[0]='/'; q[1]='l'; q[2]='i'; q[3]='b'; q[4]='/';
+  for(j=0;name[j]&&5+j<250;j++)q[5+j]=name[j];
+  q[5+j]=0;
+  return load_source(q,out,cap,used,depth+1);
+}
+int load_source(char *path,char *out,int cap,int *used,int depth)
+{ int fd,n,i,j,k,bol,saved,val; char *b,w[32],arg[256];
+  if(depth>MAXINC){printf("include nesting is too deep\n");return 0;}
+  b=malloc(PPSRC); if(!b){printf("out of memory reading source\n");return 0;}
+  if((fd=open(path,0,0))<0){printf("could not open(%s)\n",path);free(b);return 0;}
+  n=read(fd,b,PPSRC-1); close(fd);
+  if(n<=0){printf("read() returned %d\n",n);free(b);return 0;}
+  b[n]=0; saved=iftop;
+  for(i=0;i<n;) {
+    j=i; while(j<n&&b[j]!='\n')j++;
+    k=j<n?j+1:j;
+    bol=pp_sp(b,i);
+    if(b[bol]=='#') {
+      k=pp_sp(b,pp_word(b,bol+1,w));
+      if(pp_same(w,"include")) {
+        if(pp_active()) {
+          k=pp_sp(b,k);
+          if(b[k]!='"'){printf("expected quoted include path\n");free(b);return 0;}
+          k++; bol=0; while(b[k]&&b[k]!='"'&&bol<240) arg[bol++]=b[k++];
+          arg[bol]=0;
+          if(b[k]!='"'){printf("unterminated include path\n");free(b);return 0;}
+          if(!load_include(path,arg,out,cap,used,depth)){free(b);return 0;}
+        }
+      } else if(pp_same(w,"define")) {
+        if(pp_active()) {
+          k=pp_word(b,k,arg);
+          if(arg[0]) pp_define(arg,pp_number(b+k,&val)?val:1);
+        }
+      } else if(pp_same(w,"ifdef")||pp_same(w,"ifndef")||pp_same(w,"if")) {
+        int par=pp_active(),t=par;
+        if(pp_same(w,"ifdef")) {pp_word(b,k,arg); t=par&&pp_defined(arg);}
+        else if(pp_same(w,"ifndef")) {pp_word(b,k,arg); t=par&&!pp_defined(arg);}
+        else t=pp_active()&&pp_if(b+k);
+        pp_push(t,par);
+      } else if(pp_same(w,"else")) {
+        if(!iftop){printf("#else without #if\n");free(b);return 0;}
+        ifact[iftop-1]=ifpar[iftop-1]&&!iftake[iftop-1];
+        if(ifact[iftop-1])iftake[iftop-1]=1;
+      } else if(pp_same(w,"endif")) {
+        if(!iftop){printf("#endif without #if\n");free(b);return 0;}
+        iftop--;
+      }
+      if(*used>=cap-1){printf("preprocessed source is too large\n");free(b);return 0;}
+      out[(*used)++]='\n';
+    } else if(pp_active()) {
+      if(*used+k-i>cap-1){printf("preprocessed source is too large\n");free(b);return 0;}
+      for(;i<k;i++)out[(*used)++]=b[i];
+      continue;
+    } else {
+      if(*used>=cap-1){printf("preprocessed source is too large\n");free(b);return 0;}
+      out[(*used)++]='\n';
+    }
+    i=k;
+  }
+  if(iftop!=saved){printf("#if without #endif\n");free(b);return 0;}
+  free(b);
+  return 1;
+}
 
 void next()
 {
@@ -70,7 +285,7 @@ void next()
         while (le < e) {
           printf("%8.4s", &"LEA ,IMM ,JMP ,JSR ,BZ  ,BNZ ,ENT ,ADJ ,LEV ,LI  ,LC  ,SI  ,SC  ,PSH ,"
                            "OR  ,XOR ,AND ,EQ  ,NE  ,LT  ,GT  ,LE  ,GE  ,SHL ,SHR ,ADD ,SUB ,MUL ,DIV ,MOD ,"
-                           "OPEN,READ,CLOS,PRTF,MALC,FREE,MSET,MCMP,EXIT,"[*++le * 5]);
+                           "OPEN,READ,CLOS,PRTF,MALC,FREE,MSET,MCMP,EXIT,LIBC,"[*++le * 5]);
           if (*le <= ADJ) printf(" %d\n", *++le); else printf("\n");
         }
       }
@@ -170,6 +385,7 @@ void expr(int lev)
       while (tk != ')') { expr(Assign); *++e = PSH; ++t; if (tk == ',') next(); }
       next();
       if (d[Class] == Sys) *++e = d[Val];
+      else if (d[Class] == Lib) { *++e = LIBCALL; *++e = d[Val]; *++e = t; }
       else if (d[Class] == Fun) { *++e = JSR; *++e = d[Val]; }
       else { printf("%d: bad function call\n", line); exit(-1); }
       if (t) { *++e = ADJ; *++e = t; }
@@ -345,7 +561,7 @@ void stmt()
 int main(int argc, char **argv)
 {
   opentty_setproc("name", "c4");
-  int fd, bt, ty, poolsz, *idmain;
+  int bt, ty, poolsz, *idmain;
   int *pc, *sp, *bp, a, cycle; // vm registers
   int i, *t; // temps
 
@@ -354,9 +570,7 @@ int main(int argc, char **argv)
   if (argc > 0 && **argv == '-' && (*argv)[1] == 'd') { debug = 1; --argc; ++argv; }
   if (argc < 1) { printf("usage: c4 [-s] [-d] file ...\n"); return -1; }
 
-  if ((fd = open(*argv, 0)) < 0) { printf("could not open(%s)\n", *argv); return -1; }
-
-  poolsz = 60*1024; // 5 pools cabem no heap de 1MB do emulador
+  poolsz = 60*1024; // 5 pools fit in the 1MB emulator heap
   if (!(sym = malloc(poolsz))) { printf("could not malloc(%d) symbol area\n", poolsz); return -1; }
   if (!(le = e = malloc(poolsz))) { printf("could not malloc(%d) text area\n", poolsz); return -1; }
   if (!(data = malloc(poolsz))) { printf("could not malloc(%d) data area\n", poolsz); return -1; }
@@ -370,13 +584,15 @@ int main(int argc, char **argv)
       "open read close printf malloc free memset memcmp exit void main";
   i = Char; while (i <= While) { next(); id[Tk] = i++; } // add keywords to symbol table
   i = OPEN; while (i <= EXIT) { next(); id[Class] = Sys; id[Type] = INT; id[Val] = i++; } // add library to symbol table
+  p = libnames;
+  for (i = 0; libids[i]; i++) { next(); id[Class] = Lib; id[Type] = INT; id[Val] = libids[i]; }
   next(); id[Tk] = Char; // handle void type
   next(); idmain = id; // keep track of main
 
   if (!(lp = p = malloc(poolsz))) { printf("could not malloc(%d) source area\n", poolsz); return -1; }
-  if ((i = read(fd, p, poolsz-1)) <= 0) { printf("read() returned %d\n", i); return -1; }
+  i = 0;
+  if (!load_source(*argv, p, poolsz, &i, 0)) return -1;
   p[i] = 0;
-  close(fd);
 
   // parse declarations
   line = 1;
@@ -492,7 +708,7 @@ int main(int argc, char **argv)
       printf("%d> %.4s", cycle,
         &"LEA ,IMM ,JMP ,JSR ,BZ  ,BNZ ,ENT ,ADJ ,LEV ,LI  ,LC  ,SI  ,SC  ,PSH ,"
          "OR  ,XOR ,AND ,EQ  ,NE  ,LT  ,GT  ,LE  ,GE  ,SHL ,SHR ,ADD ,SUB ,MUL ,DIV ,MOD ,"
-         "OPEN,READ,CLOS,PRTF,MALC,FREE,MSET,MCMP,EXIT,"[i * 5]);
+         "OPEN,READ,CLOS,PRTF,MALC,FREE,MSET,MCMP,EXIT,LIBC,"[i * 5]);
       if (i <= ADJ) printf(" %d\n", *pc); else printf("\n");
     }
     if      (i == LEA) a = (int)(bp + *pc++);                             // load local address
@@ -527,7 +743,7 @@ int main(int argc, char **argv)
     else if (i == DIV) a = *sp++ /  a;
     else if (i == MOD) a = *sp++ %  a;
 
-    else if (i == OPEN) a = open((char *)sp[1], *sp);
+    else if (i == OPEN) a = open((char *)sp[1], *sp, 0);
     else if (i == READ) a = read(sp[2], (char *)sp[1], *sp);
     else if (i == CLOS) a = close(*sp);
     else if (i == PRTF) { t = sp + pc[1]; a = printf((char *)t[-1], t[-2], t[-3], t[-4], t[-5], t[-6]); }
@@ -535,6 +751,12 @@ int main(int argc, char **argv)
     else if (i == FREE) free((void *)*sp);
     else if (i == MSET) a = (int)memset((char *)sp[2], sp[1], *sp);
     else if (i == MCMP) a = memcmp((char *)sp[2], (char *)sp[1], *sp);
+    else if (i == LIBCALL) {
+      int id = *pc++, n = *pc++, args[7], k;
+      for (k = 0; k < 7; k++) args[k] = 0;
+      for (k = 0; k < n && k < 7; k++) args[k] = sp[n - 1 - k];
+      a = opentty_call(id, args);
+    }
     else if (i == EXIT) { printf("exit(%d) cycle = %d\n", *sp, cycle); return *sp; }
     else { printf("unknown instruction = %d! cycle = %d\n", i, cycle); return -1; }
   }

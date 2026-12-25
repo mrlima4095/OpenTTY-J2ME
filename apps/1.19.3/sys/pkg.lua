@@ -105,7 +105,7 @@ elseif arg[1] == "remove" then
 
     for i = 2, #arg do
         local pkg_name = arg[i]
-        local pkg = db.mirror[pkg_name]
+        local pkg = mirror[pkg_name]
 
         if pkg then
             print(":: removing " .. pkg_name)
