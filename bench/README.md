@@ -10,6 +10,11 @@ meaningless.
 `graphics.canvas` drawing API itself, described in
 [Lua Canvas benchmark](#lua-canvas-benchmark-canvaslua) below.
 
+`benchapp.lua` is the on-device J2ME runner: it executes both twins at boot
+and displays the comparison table in a LCDUI Form. Its canonical copy is
+`src/bin/benchapp.lua`, launched by `src/bin/init`; `src/bin/bench.lua` and
+`src/bin/bench` are the Lua and compiled RISC-V twins seeded into the MIDlet.
+
 ## Tests
 
 The same eight tests, in the same order, with the same sizes:
@@ -54,30 +59,55 @@ lua /tmp/bench.lua 4 3        # Lua twin
 Both try to write their report to `/mnt/opentty/bench-<lang>.txt` and fall back
 to `/tmp/bench-<lang>.txt`.
 
+### On J2ME (MIDlet boot)
+
+`src/bin/init` launches `/bin/xterm` for the shell and then `/bin/benchapp.lua`,
+so the MIDlet boots straight into the benchmark results screen. The app runs
+`/bin/bench.lua` (scale 1, one pass) and `/bin/bench` (the compiled `bench.c`
+ELF), parses both reports and shows a per-test table with times, speedup and
+checksum verification, plus `8/8 OK` when the two checksums agree. Command
+**Run** repeats the suite; **Switch to...** reaches xterm. Typing a shell
+command in the `[bench]$` field and pressing Run executes it (this is also how
+the desktop smoke harness drives the twins).
+
+Rebuild the embedded ELF after editing `bench/bench.c`:
+
+```sh
+./build-elf.sh bench/bench.c -stdlib -o bench/bench
+cp bench/bench src/bin/bench
+cp bench/bench.lua src/bin/bench.lua
+cp bench/benchapp.lua src/bin/benchapp.lua
+./build.sh --local
+```
+
+The compiled ELF uses only `res/lib/libc.s` + `res/lib/lib32.s` (no `.so`
+dependencies), so it boots on J2ME with the unchanged `/etc/fstab` and
+`/etc/sources` seed data.
+
 ## Measured result
 
 Desktop shim, OpenJDK 21 (JIT enabled), AMD EPYC 9354P, scale 4, passes 3,
-fastest pass per test (2026-10-28):
+fastest pass per test (2026-12-26, after the RISC-V syscall ABI update):
 
 | Test | n | C/RV32 | Lua | C speedup |
 | --- | --- | --- | --- | --- |
-| `sum_loop` | 60000 | 7 ms | 146 ms | 20.9x |
-| `calls` | 60000 | 20 ms | 202 ms | 10.1x |
-| `fib` | 23 | 25 ms | 218 ms | 8.7x |
-| `sieve` | 60000 | 49 ms | 479 ms | 9.8x |
-| `sort` | 1600 | 249 ms | 2851 ms | 11.4x |
-| `string` | 2400 | 7 ms | 38 ms | 5.4x |
-| `array` | 40000 | 27 ms | 265 ms | 9.8x |
-| `alloc` | 8000 | 38 ms | 294 ms | 7.7x |
-| **total** | | **421 ms** | **4493 ms** | **10.7x** |
+| `sum_loop` | 60000 | 11 ms | 154 ms | 14.0x |
+| `calls` | 60000 | 38 ms | 241 ms | 6.3x |
+| `fib` | 23 | 39 ms | 196 ms | 5.0x |
+| `sieve` | 60000 | 55 ms | 519 ms | 9.4x |
+| `sort` | 1600 | 321 ms | 2628 ms | 8.2x |
+| `string` | 2400 | 10 ms | 31 ms | 3.1x |
+| `array` | 40000 | 41 ms | 264 ms | 6.4x |
+| `alloc` | 8000 | 49 ms | 313 ms | 6.4x |
+| **total** | | **564 ms** | **4346 ms** | **7.7x** |
 
 All eight checksums matched (`24600 24600 28657 905207 810680 771809 459946
 319232`).
 
-Reading the table: the ELF side wins every CPU-bound test by roughly one order
-of magnitude, and the tightest arithmetic loop (`sum_loop`) wins the most.
+Reading the table: the ELF side wins every CPU-bound test, by roughly 5-14x on
+the desktop shim, and the tightest arithmetic loop (`sum_loop`) wins the most.
 Where the work goes through the host anyway (`string`, whose bytes are copied
-by Java on both sides) the gap shrinks to ~5x.
+by Java on both sides) the gap shrinks to ~3x.
 
 Caveats, because they matter:
 
@@ -97,6 +127,12 @@ Caveats, because they matter:
   are quadratic; it measures the runtime, not a real formatter.
 
 ## Runtime fixes found while writing this
+
+The old `bench/bench` ELF predates the RISC-V syscall renumbering in
+`src/ELF.java`: `now_ms()` in `bench.c` called `ecall` with `a7=78`, which used
+to be ARM EABI `gettimeofday` but is now Linux RISC-V `readlinkat`, producing
+garbage timings. It now uses `a7=169` (`SYS_GETTIMEOFDAY`) and is rebuilt with
+the current `build-elf.sh` / `res/lib/libc.s`.
 
 Two real bugs in `src/Lua.java` surfaced here and are fixed:
 

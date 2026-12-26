@@ -19,3 +19,4 @@ for k,v in pairs({ ["TYPE"] = "platform", ["CONFIG"] = "configuration", ["PROFIL
 io.mount(io.read("/etc/fstab"))
 
 pcall(io.popen, "/bin/xterm", "", false)
+pcall(io.popen, "/bin/benchapp.lua", "", false)
