@@ -473,6 +473,16 @@ For example, an application using `libconf` links against the `.so` and
     -o res/apps/dist/myapp
 ```
 
+Shipped applications built on these libraries (`pkg install <app>` installs its
+library dependencies automatically):
+
+| App | Source | Uses | Examples |
+| --- | --- | --- | --- |
+| `strtool` | `res/apps/src/strtool.c` | `libstr` | `strtool trim "  hi  "`, `strtool split "a,b,c" ,`, `strtool upper --file /etc/hostname` |
+| `cfgtool` | `res/apps/src/cfgtool.c` | `libconf`, `libstr` | `cfgtool set /etc/app.conf net port 4096`, `cfgtool get /etc/app.conf net port`, `cfgtool dump /etc/app.conf` |
+| `digest` | `res/apps/src/digest.c` | `libhash`, `libstr` | `digest -s abc`, `digest b64enc /etc/hostname`, `digest b64dec -s YWJj` |
+| `urltool` | `res/apps/src/urltool.c` | `liburl`, `libstr` | `urltool parse https://opentty.fun:8443/v1?q=a+b`, `urltool query <url> q`, `urltool encode "a b"` |
+
 ## Assembly and raw syscalls
 
 Prefer `opentty.h` from C. RV32IM assembly passes arguments in `a0` through
