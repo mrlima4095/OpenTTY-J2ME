@@ -60,9 +60,8 @@ static int scaled(int base, int cap)
 }
 
 /* Clock in milliseconds. time() has a one second resolution, so read the
- * gettimeofday syscall directly (Linux RISC-V / asm-generic number 169; the
- * old ARM EABI number 78 is readlinkat now). The seconds are masked to keep
- * the arithmetic inside 32 bits. */
+ * gettimeofday syscall (78) directly; the seconds are masked to keep the
+ * arithmetic inside 32 bits. */
 struct timeval { int tv_sec; int tv_usec; };
 
 static int now_ms(void)
@@ -70,7 +69,7 @@ static int now_ms(void)
     struct timeval tv;
     register int a0 __asm__("a0") = (int) &tv;
     register int a1 __asm__("a1") = 0;
-    register int a7 __asm__("a7") = 169;
+    register int a7 __asm__("a7") = 78;
     __asm__ volatile ("ecall" : "+r"(a0) : "r"(a1), "r"(a7) : "memory");
     return ((tv.tv_sec % 100000) * 1000) + (tv.tv_usec / 1000);
 }
