@@ -452,6 +452,27 @@ Use shared objects for reusable app code, not as a replacement for `-stdlib`.
 An executable that calls `printf`, allocation, files, or LCDUI still needs
 `-stdlib`.
 
+Packaged libraries (install with `pkg install <name>`; headers live in
+`res/lib/` for native builds):
+
+| Package | Header | Provides | Depends on |
+| --- | --- | --- | --- |
+| `libstr` | `res/lib/libstr.h` | `str_trim`/`str_ltrim`/`str_rtrim`, `str_split`, `str_startswith`/`str_endswith`, `str_indexof`, `str_replace_char`, case conversion, `str_itoa`/`str_utoa`, `str_dup_range` | — |
+| `libconf` | `res/lib/libconf.h` | INI-style `key=value` parser (`conf_parse`/`conf_load`/`conf_save`, `conf_get`/`conf_get_int`/`conf_set`/`conf_remove`) | `libstr` |
+| `libhash` | `res/lib/libhash.h` | `hash_crc32`, `hash_adler32`, `hash_fnv1a`, `hash_md5`, `hash_sha1`, `hash_hex`/`hash_from_hex`, `hash_base64_encode`/`hash_base64_decode` | — |
+| `liburl` | `res/lib/liburl.h` | `url_parse`, `url_build`, `url_port`/`url_default_port`, `url_encode`/`url_decode`/`url_decode_form`, `url_query_get` | `libstr` |
+| `libutil` | — | Small integer helpers (`add`, `sub`, `mul`, `rotl`, …) | — |
+| `libgeo` | — | Geometry helpers | — |
+| `libinit` | — | Constructor/destructor and transitive-`DT_NEEDED` test library | `libutil` |
+
+For example, an application using `libconf` links against the `.so` and
+`-stdlib`, then loads the shared libraries at runtime from `/lib/`:
+
+```sh
+./build-elf.sh myapp.c -stdlib res/apps/dist/libconf.so \
+    -o res/apps/dist/myapp
+```
+
 ## Assembly and raw syscalls
 
 Prefer `opentty.h` from C. RV32IM assembly passes arguments in `a0` through
