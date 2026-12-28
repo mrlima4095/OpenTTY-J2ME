@@ -60,6 +60,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             TextBox host = new TextBox("Device Name", "localhost", 32, TextField.ANY); 
             host.addCommand(new Command(canForward? "Next" : "Finish", Command.OK, 1));
             if (canBack) { host.addCommand(new Command("Back", Command.SCREEN, 2)); } 
+            host.addCommand(new Command("Back", Command.SCREEN, 2)); 
             host.setCommandListener(this); 
             display.setCurrent(host); graphics.put("hostname", host);
         }
@@ -72,8 +73,8 @@ public class OpenTTY extends MIDlet implements CommandListener {
             mirrors.append("github.com [direct - requires TLS support]", null);
 
             mirrors.addCommand(new Command("Select", Command.OK, 1));
+            if (canBack) { mirrors.addCommand(new Command("Back", Command.SCREEN, 2)); }
             mirrors.addCommand(new Command("Exit", Command.SCREEN, 3));
-            if (canBack) { mirrors.addCommand(new Command("Back", Command.SCREEN, 4)); }
             mirrors.setCommandListener(this);
             display.setCurrent(mirrors);
             graphics.put("mirrors", mirrors);
