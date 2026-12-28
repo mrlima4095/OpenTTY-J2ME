@@ -68,15 +68,15 @@ public class OpenTTY extends MIDlet implements CommandListener {
         if (graphics.get("mirrors") != null) { display.setCurrent((List) graphics.get("mirrors")); }
         else {
             List mirrors = new List("Set mirrors", List.IMPLICIT);
-            mirrors.append("opentty.fun [default]");
-            mirrors.append("github.com [direct - requires TLS support]");
-            mirrors.append("=> New mirror");
+            mirrors.append("opentty.fun [default]", null);
+            mirrors.append("github.com [direct - requires TLS support]", null);
+            mirrors.append("=> New mirror", null);
 
             mirrors.addCommand(new Command("Select", Command.OK, 1));
-            if (canBack) { host.addCommand(new Command("Back", Command.SCREEN, 2)); }
+            if (canBack) { mirrors.addCommand(new Command("Back", Command.SCREEN, 2)); }
             mirrors.setCommandListener(this);
             display.setCurrent(mirrors);
-            graphics.put("mirrors", register);
+            graphics.put("mirrors", mirrors);
         }
     }
     /*public void InstallPackages() {
@@ -359,13 +359,13 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 else if (sel == 2) {
                     if (graphics.get("mirror") != null) { display.setCurrent((TextBox) graphics.get("mirror")); }
                     else {
-                        TextBox mirror = new TextBox("Mirror URL", "http://", 256, TextField.ANY);
-                        mirror.addCommand(new Command("Add", Command.OK, 1));
-                        mirror.addCommand(new Command("Back", Command.SCREEN, 2));
-                        mirror.setCommandListener(this);
+                        TextBox mirrorBox = new TextBox("Mirror URL", "http://", 256, TextField.ANY);
+                        mirrorBox.addCommand(new Command("Add", Command.OK, 1));
+                        mirrorBox.addCommand(new Command("Back", Command.SCREEN, 2));
+                        mirrorBox.setCommandListener(this);
                         previous = display.getCurrent();
-                        display.setCurrent(mirror);
-                        graphics.put("mirror", mirror);
+                        display.setCurrent(mirrorBox);
+                        graphics.put("mirror", mirrorBox);
                     }
 
                     return;
