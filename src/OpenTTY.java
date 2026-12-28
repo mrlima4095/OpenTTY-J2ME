@@ -73,7 +73,8 @@ public class OpenTTY extends MIDlet implements CommandListener {
             mirrors.append("=> New mirror", null);
 
             mirrors.addCommand(new Command("Select", Command.OK, 1));
-            if (canBack) { mirrors.addCommand(new Command("Back", Command.SCREEN, 2)); }
+            mirrors.addCommand(new Command("Exit", Command.SCREEN, 2));
+            if (canBack) { mirrors.addCommand(new Command("Back", Command.SCREEN, 3)); }
             mirrors.setCommandListener(this);
             display.setCurrent(mirrors);
             graphics.put("mirrors", mirrors);
@@ -312,7 +313,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 TextField quest = (TextField) ((Form) d).get(1);
                 String value = quest.getString().trim();
 
-                if (value.equals("")) { warn("Register", "Missing credentails!"); return; }
+                if (value.equals("")) { warn("Register", "Missing credentials!"); return; }
                 else if (quest.getLabel().equals("Username")) {
                     if (value.equals("root")) { warn("Register", "Invalid username!"); quest.setString(""); return; }
                     else { writeRMS("OpenRMS", value.getBytes(), 1); }
