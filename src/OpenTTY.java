@@ -55,7 +55,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         return false;
     } 
     public void DeviceName(boolean canBack) { 
-        if (graphics.get("hostname") != null) { display.setCurrent((TextBox) graphics.get("hostname")) }
+        if (graphics.get("hostname") != null) { display.setCurrent((TextBox) graphics.get("hostname")); }
         else {
             TextBox host = new TextBox("Device Name", "localhost", 32, TextField.ANY); 
             host.addCommand(new Command("Finish", Command.OK, 1));
@@ -65,7 +65,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         }
     }
     public void SetupMirror(boolean canBack) {
-        if (graphics.get("mirrors") != null) { display.setCurrent((List) graphics.get("mirrors")) }
+        if (graphics.get("mirrors") != null) { display.setCurrent((List) graphics.get("mirrors")); }
         else {
             List mirrors = new List("Set mirrors", List.IMPLICIT);
             mirrors.append("opentty.fun [default]");
@@ -357,7 +357,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 if (sel == 0) { mirror = "http://opentty.fun"; }
                 else if (sel == 1) { mirror = "https://github.com/mrlima4095/OpenTTY-J2ME/"; }
                 else if (sel == 2) {
-                    if (graphics.get("mirror") != null) { display.setCurrent((TextBox) graphics.get("mirror")) }
+                    if (graphics.get("mirror") != null) { display.setCurrent((TextBox) graphics.get("mirror")); }
                     else {
                         TextBox mirror = new TextBox("Mirror URL", "http://", 256, TextField.ANY);
                         mirror.addCommand(new Command("Add", Command.OK, 1));
