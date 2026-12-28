@@ -22,7 +22,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     // |
     public Hashtable attributes = new Hashtable(), fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable();
     // |
-    public String username = loadRMS("OpenRMS", 1), build = "2026-1.19.3-04x88", chroot = "";
+    public String username = loadRMS("OpenRMS", 1), build = "2026-1.19.3-04x89", chroot = "";
     public static String passwd() { return loadRMS("OpenRMS", 2); }
     public static boolean passwd(String query) { return query != null && String.valueOf(query.hashCode()).equals(loadRMS("OpenRMS", 2)); }
     //
@@ -32,8 +32,10 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public void pauseApp() { }
     public void destroyApp(boolean unconditional) { notifyDestroyed(); }
     // | Setup
+    // Boot Config -> Create Credentials -> Device Name -> Mirrors Config -> Install Packages -> 
     public boolean Setup() {
-        boolean user = username.equals(""), password = passwd().equals(""), needHost = read("/etc/hostname", globals).trim().length() == 0;
+        boolean user = username.equals(""), password = passwd().equals(""), needHost = isEmpty("/etc/hostname"), needMirror = isEmpty("/etc/mirror"), needBoot = isEmpty("/boot/grub.cfg");
+
         if (user || password) {
             Form register = new Form("Credentials");
             register.append(env(":: Create " + (user && password ? "your credentials (user and password)" : user ? "an username" : "a password") + " to your account"));
@@ -44,22 +46,61 @@ public class OpenTTY extends MIDlet implements CommandListener {
             register.setCommandListener(this);
             display.setCurrent(register);
 
-            return true;
-        } else if (needHost) {
-            DeviceName(false);
-
+            graphics.put("credentials", register);
             return true;
         }
+        else if (needHost) { DeviceName(false); return true; }
+        else if (needMirror) { SetupMirror(false); return true; }
+
         return false;
     } 
-    public void DeviceName(boolean canBack) {
-        TextBox host = new TextBox("Device Name", "localhost", 32, TextField.ANY);
-        host.addCommand(new Command("Finish", Command.OK, 1));
-        if (canBack) { host.addCommand(new Command("Back", Command.SCREEN, 2)); }
-        host.addCommand(new Command("Exit", Command.SCREEN, 3));
-        host.setCommandListener(this);
-        display.setCurrent(host);
+    public void DeviceName(boolean canBack) { 
+        if (graphics.get("hostname") != null) { display.setCurrent((TextBox) graphics.get("hostname")) }
+        else {
+            TextBox host = new TextBox("Device Name", "localhost", 32, TextField.ANY); 
+            host.addCommand(new Command("Finish", Command.OK, 1));
+            if (canBack) { host.addCommand(new Command("Back", Command.SCREEN, 2)); } 
+            host.setCommandListener(this); 
+            display.setCurrent(host); graphics.put("hostname", host);
+        }
     }
+    public void SetupMirror(boolean canBack) {
+        if (graphics.get("mirrors") != null) { display.setCurrent((List) graphics.get("mirrors")) }
+        else {
+            List mirrors = new List("Set mirrors", List.IMPLICIT);
+            mirrors.append("opentty.fun [default]");
+            mirrors.append("github.com [direct - requires TLS support]");
+            mirrors.append("=> New mirror");
+
+            mirrors.addCommand(new Command("Select", Command.OK, 1));
+            if (canBack) { host.addCommand(new Command("Back", Command.SCREEN, 2)); }
+            mirrors.setCommandListener(this);
+            display.setCurrent(mirrors);
+            graphics.put("mirrors", register);
+        }
+    }
+    /*public void InstallPackages() {
+        List pkgs = new List("Install Packages", List.MULTIPLE);
+        pkgs.addCommand(new Command("Install", Command.OK, 1));
+        pkgs.addCommand(new Command("Skip", Command.SCREEN, 2));
+        pkgs.addCommand(new Command("Back", Command.SCREEN, 3));
+        pkgs.setCommandListener(this);
+        display.setCurrent(pkgs);
+
+        graphics.put("pkgs", pkgs);
+
+        pkgs.setTicker(new Ticker("Indexing..."));
+
+        Process p = new Process(this, "pkg", "/etc/sources", "root", 0, genpid(), null, globals);
+        Hashtable digest = p.lua.run("/etc/sources", read("/etc/sources", globals), null);
+        tmp = (Hashtable) digest.get("object");
+
+        for (Enumeration e = index.keys(); ) {
+            pkg.append();
+        }
+
+        pkgs.setTicker(null);
+    }*/
     public void SetupFinished() {
         Form screen = new Form("OpenTTY " + getAppProperty("MIDlet-Version"));
         screen.append("OpenTTY setup is complete.\n\nExit and reopen the MIDlet to access the system.");
@@ -303,10 +344,47 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 if (value.equals("")) { warn("Setup", "A device name is required."); }
                 else {
                     write("/etc/hostname", value, 0, globals);
+                    if (isEmpty("/etc/mirror")) { SetupMirror(true); }
+                }
+            }
+            else if (button.equals("Back")) { display.setCurrent((Form) graphics.get("credentials")); }
+        }
+        else if (screen.equals("Set mirrors")) {
+            if (c == List.SELECT_COMMAND || button.equals("Select")) {
+                String mirror = "";
+
+                int sel = ((List) d).getSelectedIndex(); 
+                if (sel == 0) { mirror = "http://opentty.fun"; }
+                else if (sel == 1) { mirror = "https://github.com/mrlima4095/OpenTTY-J2ME/"; }
+                else if (sel == 2) {
+                    if (graphics.get("mirror") != null) { display.setCurrent((TextBox) graphics.get("mirror")) }
+                    else {
+                        TextBox mirror = new TextBox("Mirror URL", "http://", 256, TextField.ANY);
+                        mirror.addCommand(new Command("Add", Command.OK, 1));
+                        mirror.addCommand(new Command("Back", Command.SCREEN, 2));
+                        mirror.setCommandListener(this);
+                        previous = display.getCurrent();
+                        display.setCurrent(mirror);
+                        graphics.put("mirror", mirror);
+                    }
+
+                    return;
+                }
+
+                write("/etc/mirror", mirror.getBytes(), 0, globals);
+                SetupFinished();
+            } else { DeviceName(true); }
+        }
+        else if (screen.equals("Mirror URL")) {
+            if (button.equals("Add")) {
+                String value = ((TextBox) d).getString().trim();
+                if (value.equals("") || value.equals("http://")) { warn("Setup", "A mirror URL is required."); }
+                else {
+                    write("/etc/mirror", value, 0, globals);
                     SetupFinished();
                 }
             }
-            else if (button.equals("Back")) { Displayable current = display.getCurrent(); display.setCurrent(previous); previous = current; current = null; }
+            else if (button.equals("Back")) { SetupMirror(false); }
         }
         else if (screen.equals("Running")) {
             if (button.equals("Back")) { 
@@ -782,7 +860,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     }
     // | 
     public boolean isPureText(byte[] data) { int textCount = 0, sampleSize = Math.min(data.length, 100); for (int i = 0; i < sampleSize; i++) { byte b = data[i]; if ((b >= 32 && b <= 126) || b == 9 || b == 10 || b == 13) { textCount++; } } return (textCount * 100) > (sampleSize * 95); }
-
+    public boolean isEmpty(String filename) { return read(filename, globals).trim().length() == 0; }
     
 
     public static Hashtable vfsFiles = new Hashtable();
