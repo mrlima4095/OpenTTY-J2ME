@@ -323,7 +323,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 TextField quest1 = (TextField) ((Form) d).get(1), quest2 = (TextField) ((Form) d).get(2);
                 String user = quest1.getString().trim(), password = quest2.getString().trim();
 
-                if (user.equals("") || password.equals("")) { warn("Register", "Missing credentails!"); return; }
+                if (user.equals("") || password.equals("")) { warn("Register", "Missing credentials!"); return; }
                 else if (user.equals("root")) { warn("Register", "Invalid username!"); quest1.setString(""); return; }
                 else {
                     writeRMS("OpenRMS", user.getBytes(), 1);
