@@ -334,16 +334,18 @@ public class OpenTTY extends MIDlet implements CommandListener {
             else if (button.equals("Finish")) { SetupFinished(); }
         }
         else if (screen.equals("Device Name")) {
-            if (button.equals("Finish")) {
+            if (button.equals("Back")) { display.setCurrent((Form) graphics.get("credentials")); }
+            else {
                 String value = ((TextBox) d).getString().trim();
                 if (value.equals("")) { warn("Setup", "A device name is required."); }
                 else {
                     write("/etc/hostname", value, 0, globals);
                     if (isEmpty("/etc/mirror")) { SetupMirror(true); }
                 }
+
+                if (button.equals("Finish")) { SetupFinished(); }
+                else if (button.equals("Next")) { SetupMirror(true); }
             }
-            else if (button.equals("Next")) { SetupMirror(true); }
-            else if (button.equals("Back")) { display.setCurrent((Form) graphics.get("credentials")); }
         }
         else if (screen.equals("Set mirrors")) {
             if (c == List.SELECT_COMMAND || button.equals("Select")) {
