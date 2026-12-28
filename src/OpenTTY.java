@@ -49,7 +49,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             graphics.put("credentials", register);
             return true;
         }
-        else if (needHost) { DeviceName(false); return true; }
+        else if (needHost) { DeviceName(false, needMirror); return true; }
         else if (needMirror) { SetupMirror(false); return true; }
 
         return false;
@@ -344,7 +344,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             }
             else if (button.equals("Back")) { display.setCurrent((Form) graphics.get("credentials")); }
         }
-        else\ if (screen.equals("Set mirrors")) {
+        else if (screen.equals("Set mirrors")) {
             if (c == List.SELECT_COMMAND || button.equals("Select")) {
                 String mirror = "";
 
@@ -353,7 +353,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 write("/etc/mirror", (sel == 0 ? "http://opentty.fun" : "https://github.com/mrlima4095/OpenTTY-J2ME/").getBytes(), 0, globals);
                 SetupFinished();
             }
-            else { DeviceName(true); }
+            else { DeviceName(true, isEmpty("/etc/mirror")); }
         }
         else if (screen.equals("Running")) {
             if (button.equals("Back")) { 
