@@ -54,11 +54,11 @@ public class OpenTTY extends MIDlet implements CommandListener {
 
         return false;
     } 
-    public void DeviceName(boolean canBack) { 
+    public void DeviceName(boolean canBack, boolean canForward) { 
         if (graphics.get("hostname") != null) { display.setCurrent((TextBox) graphics.get("hostname")); }
         else {
             TextBox host = new TextBox("Device Name", "localhost", 32, TextField.ANY); 
-            host.addCommand(new Command("Finish", Command.OK, 1));
+            host.addCommand(new Command(canForward? "Next" : "Finish", Command.OK, 1));
             if (canBack) { host.addCommand(new Command("Back", Command.SCREEN, 2)); } 
             host.setCommandListener(this); 
             display.setCurrent(host); graphics.put("hostname", host);
@@ -70,11 +70,10 @@ public class OpenTTY extends MIDlet implements CommandListener {
             List mirrors = new List("Set mirrors", List.IMPLICIT);
             mirrors.append("opentty.fun [default]", null);
             mirrors.append("github.com [direct - requires TLS support]", null);
-            mirrors.append("=> New mirror", null);
 
             mirrors.addCommand(new Command("Select", Command.OK, 1));
-            mirrors.addCommand(new Command("Exit", Command.SCREEN, 2));
-            if (canBack) { mirrors.addCommand(new Command("Back", Command.SCREEN, 3)); }
+            mirrors.addCommand(new Command("Exit", Command.SCREEN, 3));
+            if (canBack) { mirrors.addCommand(new Command("Back", Command.SCREEN, 4)); }
             mirrors.setCommandListener(this);
             display.setCurrent(mirrors);
             graphics.put("mirrors", mirrors);
@@ -331,7 +330,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 }
             }
 
-            if (button.equals("Next")) { DeviceName(true); }
+            if (button.equals("Next")) { DeviceName(true, isEmpty("/etc/mirror")); }
             else if (button.equals("Finish")) { SetupFinished(); }
         }
         else if (screen.equals("Device Name")) {
@@ -345,42 +344,16 @@ public class OpenTTY extends MIDlet implements CommandListener {
             }
             else if (button.equals("Back")) { display.setCurrent((Form) graphics.get("credentials")); }
         }
-        else if (screen.equals("Set mirrors")) {
+        else\ if (screen.equals("Set mirrors")) {
             if (c == List.SELECT_COMMAND || button.equals("Select")) {
                 String mirror = "";
 
                 int sel = ((List) d).getSelectedIndex(); 
-                if (sel == 0) { mirror = "http://opentty.fun"; }
-                else if (sel == 1) { mirror = "https://github.com/mrlima4095/OpenTTY-J2ME/"; }
-                else if (sel == 2) {
-                    if (graphics.get("mirror") != null) { display.setCurrent((TextBox) graphics.get("mirror")); }
-                    else {
-                        TextBox mirrorBox = new TextBox("Mirror URL", "http://", 256, TextField.ANY);
-                        mirrorBox.addCommand(new Command("Add", Command.OK, 1));
-                        mirrorBox.addCommand(new Command("Back", Command.SCREEN, 2));
-                        mirrorBox.setCommandListener(this);
-                        previous = display.getCurrent();
-                        display.setCurrent(mirrorBox);
-                        graphics.put("mirror", mirrorBox);
-                    }
 
-                    return;
-                }
-
-                write("/etc/mirror", mirror.getBytes(), 0, globals);
+                write("/etc/mirror", (sel == 0 ? "http://opentty.fun" : "https://github.com/mrlima4095/OpenTTY-J2ME/").getBytes(), 0, globals);
                 SetupFinished();
-            } else { DeviceName(true); }
-        }
-        else if (screen.equals("Mirror URL")) {
-            if (button.equals("Add")) {
-                String value = ((TextBox) d).getString().trim();
-                if (value.equals("") || value.equals("http://")) { warn("Setup", "A mirror URL is required."); }
-                else {
-                    write("/etc/mirror", value, 0, globals);
-                    SetupFinished();
-                }
             }
-            else if (button.equals("Back")) { SetupMirror(false); }
+            else { DeviceName(true); }
         }
         else if (screen.equals("Running")) {
             if (button.equals("Back")) { 
