@@ -342,6 +342,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                     if (isEmpty("/etc/mirror")) { SetupMirror(true); }
                 }
             }
+            else if (button.equals("Next")) { SetupMirror(true); }
             else if (button.equals("Back")) { display.setCurrent((Form) graphics.get("credentials")); }
         }
         else if (screen.equals("Set mirrors")) {
