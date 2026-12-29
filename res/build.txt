@@ -259,3 +259,4 @@
 [2026-1.19.3-04x89] Setup mirror guide
 [2026-1.19.3-04x90] Release 1.19.3
 [2026-27.1-04x91] 27.1 Suite Case
+[2026-27.1-04x92]	graphics.new("edit") accepts max length and input mode (length/max, mode)

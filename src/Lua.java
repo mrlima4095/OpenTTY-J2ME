@@ -3288,7 +3288,25 @@ public class Lua {
                         alert.setTimeout(alertTimeout);
                         return screenHandle(alert);
                     } 
-                    else if (type.equals("edit") || type.equals("textbox")) { return screenHandle(new TextBox(title, content != null ? toLuaString(content) : "", 31522, TextField.ANY)); } 
+                    else if (type.equals("edit") || type.equals("textbox")) {
+                        int maxLen = 31522;
+                        String mode = "";
+
+                        if (args.size() > 3 && args.elementAt(3) instanceof Hashtable) {
+                            Hashtable opts = (Hashtable) args.elementAt(3);
+                            maxLen = getFieldNumber(opts, "length", getFieldNumber(opts, "max", 31522));
+                            mode = getFieldValue(opts, "mode", "");
+                        }
+                        else {
+                            if (args.size() > 3 && args.elementAt(3) instanceof Double) { maxLen = ((Double) args.elementAt(3)).intValue(); }
+                            if (args.size() > 4 && args.elementAt(4) != null && args.elementAt(4) != LUA_NIL) { mode = toLuaString(args.elementAt(4)); }
+                        }
+
+                        if (maxLen < 1) { maxLen = 1; }
+                        String text = content != null ? toLuaString(content) : "";
+                        if (text.length() > maxLen) { text = text.substring(0, maxLen); }
+                        return screenHandle(new TextBox(title, text, maxLen, getQuest(mode)));
+                    }
                     else if (type.equals("list")) { return screenHandle(new List(title, (type = content != null ? toLuaString(content) : "implicit").equals("exclusive") ? List.EXCLUSIVE : type.equals("multiple") ? List.MULTIPLE : List.IMPLICIT)); } 
                     else if (type.equals("screen") || type.equals("form")) { return screenHandle(new Form(title)); } 
                     else if (type.equals("command")) {
