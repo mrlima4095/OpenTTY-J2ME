@@ -20,12 +20,7 @@ if arg[1] then
     end
 
     root = os.join(root)
-
-    if string.sub(root, 1, 5) ~= "/mnt/" and root ~= "/" then
-        print("chroot: invalid path, usage a mount point")
-        os.exit(2)
-    end
-
+    
     if pull then
         os.mkdir(root .. "bin/") os.mkdir(root .. "dev/") os.mkdir(root .. "etc/") os.mkdir(root .. "home/")
         os.mkdir(root .. "lib/") os.mkdir(root .. "mnt/") os.mkdir(root .. "proc/") os.mkdir(root .. "tmp/")
