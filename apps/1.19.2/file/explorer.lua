@@ -8,7 +8,7 @@
 -- without starting the UI (used by the host-side tests).
 
 local ROOT_TITLE = "Explorer"
-local ROOTS = { "bin", "dev", "etc", "home", "lib", "mnt", "proc", "tmp" }
+local ROOTS = { "bin", "boot", "dev", "etc", "home", "lib", "mnt", "proc", "tmp" }
 
 local cwd = "/"
 local screen = nil
