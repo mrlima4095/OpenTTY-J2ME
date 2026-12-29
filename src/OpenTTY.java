@@ -36,7 +36,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public boolean Setup() {
         boolean user = username.equals(""), password = passwd().equals(""), needHost = isEmpty("/etc/hostname"), needMirror = isEmpty("/etc/mirror"), needBoot = isEmpty("/boot/grub.cfg");
 
-        if (needBoot) {  }
+        if (needBoot) { SetupBoot(username || password); }
         else if (user || password) { SetupCredentials(false, needHost); return true; }
         else if (needHost) { DeviceName(false, needMirror); return true; }
         else if (needMirror) { SetupMirror(false); return true; }
