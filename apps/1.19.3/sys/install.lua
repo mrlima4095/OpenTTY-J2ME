@@ -50,6 +50,7 @@ if arg[1] then
         print(pcall(io.copy, "/etc/sources", root .. "etc/sources"))
 
         print(pcall(io.copy, "/lib/math.lua", root .. "lib/math.lua"))
+        print(pcall(io.copy, "/lib/math.lua", root .. "lib/libcore.so"))
         print("- files copied!")
     end
 
@@ -71,7 +72,7 @@ if arg[1] then
         local url = "https://raw.githubusercontent.com/mrlima4095/OpenTTY-J2ME/refs/heads/main"
         if choice == "opentty.fun [default]" then url = "http://opentty.fun" end
 
-        io.write(url, "/etc/mirror")
+        io.write(url, root .. "etc/mirror")
 
         graphics.display(graphics.new("alert", "Setup", "Installation finished."), previous)
     end
@@ -82,7 +83,7 @@ if arg[1] then
             if name == "" then
                 graphics.display(graphics.new("alert", "Device Name", "A device name is required."))
             else
-                io.write(name, root .. " etc/hostname")
+                io.write(name, root .. "etc/hostname")
 
                 graphics.display(mirrors)
             end
