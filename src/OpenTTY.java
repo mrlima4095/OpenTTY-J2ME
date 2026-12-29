@@ -396,7 +396,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
 
                 int sel = ((List) d).getSelectedIndex(); 
 
-                write("/etc/mirror", (sel == 0 ? "http://opentty.fun" : "https://github.com/mrlima4095/OpenTTY-J2ME/").getBytes(), 0, globals);
+                write("/etc/mirror", (sel == 0 ? "http://opentty.fun" : "https://raw.githubusercontent.com/mrlima4095/OpenTTY-J2ME/refs/heads/main").getBytes(), 0, globals);
                 SetupFinished();
             }
             else { DeviceName(true, isEmpty("/etc/mirror")); }
