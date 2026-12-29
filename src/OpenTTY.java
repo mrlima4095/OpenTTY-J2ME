@@ -327,7 +327,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             }
         }
         else if (screen.equals("Config. OpenTTY")) {
-            String bootcfg = "set default=0\n\nmenuentry "OpenTTY" {\n    root=/\n    init=/bin/init\n}";
+            String bootcfg = "set default=0\n\nmenuentry \"OpenTTY\" {\n    root=/\n    init=/bin/init\n}";
 
             int sel = ((List) d).getSelectedIndex();
             if (sel == 0) { write("/boot/grub.cfg", bootcfg.getBytes(), 0, globals); }
