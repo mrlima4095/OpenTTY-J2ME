@@ -32,28 +32,47 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public void pauseApp() { }
     public void destroyApp(boolean unconditional) { notifyDestroyed(); }
     // | Setup
-    // Boot Config -> Create Credentials -> Device Name -> Mirrors Config -> Install Packages -> 
+    // Boot Config -> Create Credentials -> Device Name -> Mirrors Config
     public boolean Setup() {
         boolean user = username.equals(""), password = passwd().equals(""), needHost = isEmpty("/etc/hostname"), needMirror = isEmpty("/etc/mirror"), needBoot = isEmpty("/boot/grub.cfg");
 
-        if (user || password) {
-            Form register = new Form("Credentials");
-            register.append(env(":: Create " + (user && password ? "your credentials (user and password)" : user ? "an username" : "a password") + " to your account"));
-            if (user) { register.append(new TextField("Username", "", 256, TextField.ANY)); }
-            if (password) { register.append(new TextField("Password", "", 256, TextField.ANY | TextField.PASSWORD)); }
-            register.addCommand(new Command(needHost ? "Next" : "Finish", Command.OK, 1));
-            register.addCommand(new Command("Exit", Command.SCREEN, 2));
-            register.setCommandListener(this);
-            display.setCurrent(register);
-
-            graphics.put("credentials", register);
-            return true;
-        }
+        if (needBoot) {  }
+        else if (user || password) { SetupCredentials(false, needHost); return true; }
         else if (needHost) { DeviceName(false, needMirror); return true; }
         else if (needMirror) { SetupMirror(false); return true; }
 
         return false;
     } 
+    public void SetupBoot(boolean canForward) {
+        if (graphics.get("boot") != null) { display.setCurrent((List) graphics.get("boot")); }
+        else {
+            List boot = new List("Config. OpenTTY", List.IMPLICIT);
+            boot.append("OpenTTY " + getAppProperty("MIDlet-Version"), null);
+            boot.append("Edit /boot/grub.cfg", null);
+            boot.addCommand(new Command(canForward ? "Select" : "Finish", Command.OK, 1));
+            boot.addCommand(new Command("Exit", Command.SCREEN, 2));
+            boot.setCommandListener(this);
+            display.setCurrent(boot);
+
+            graphics.put("boot", boot);
+        }
+    }
+    public void SetupCredentials(boolean canBack, boolean canForward) {
+        if (graphics.get("credentials") != null) { display.setCurrent((Form) graphics.get("credentials")); }
+        else {
+            Form register = new Form("Credentials");
+            register.append(env(":: Create " + (user && password ? "your credentials (user and password)" : user ? "an username" : "a password") + " to your account"));
+            if (user) { register.append(new TextField("Username", "", 256, TextField.ANY)); }
+            if (password) { register.append(new TextField("Password", "", 256, TextField.ANY | TextField.PASSWORD)); }
+            register.addCommand(new Command(needHost ? "Next" : "Finish", Command.OK, 1));
+            if (canBack) { host.addCommand(new Command("Back", Command.SCREEN, 2)); } 
+            register.addCommand(new Command("Exit", Command.SCREEN, 2));
+            register.setCommandListener(this);
+            display.setCurrent(register);
+
+            graphics.put("credentials", register);
+        }
+    }
     public void DeviceName(boolean canBack, boolean canForward) { 
         if (graphics.get("hostname") != null) { display.setCurrent((TextBox) graphics.get("hostname")); }
         else {
@@ -74,7 +93,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
 
             mirrors.addCommand(new Command("Select", Command.OK, 1));
             if (canBack) { mirrors.addCommand(new Command("Back", Command.SCREEN, 2)); }
-            mirrors.addCommand(new Command("Exit", Command.SCREEN, 3));
+            mirrors.addCommand(new Command("Exit", Command.SCREEN, 2));
             mirrors.setCommandListener(this);
             display.setCurrent(mirrors);
             graphics.put("mirrors", mirrors);
@@ -306,6 +325,28 @@ public class OpenTTY extends MIDlet implements CommandListener {
                     BootEntry(entry);
                 }
             }
+        }
+        else if (screen.equals("Config. OpenTTY")) {
+            String bootcfg = "set default=0\n\nmenuentry "OpenTTY" {\n    root=/\n    init=/bin/init\n}";
+
+            int sel = ((List) d).getSelectedIndex();
+            if (sel == 0) { write("/boot/grub.cfg", bootcfg.getBytes(), 0, globals); }
+            else {
+                if (graphics.get("edit") != null) { display.setCurrent((TextBox) graphics.get("edit")); }
+                else {
+                    TextBox edit = new TextBox("Boot Config", bootcfg, 31522, TextField.ANY); 
+                    edit.addCommand(new Command("Save", Command.OK, 1));
+                    if (canBack) { edit.addCommand(new Command("Back", Command.SCREEN, 2)); } 
+                    edit.addCommand(new Command("Exit", Command.SCREEN, 2)); 
+                    edit.setCommandListener(this); 
+                    display.setCurrent(edit); graphics.put("edit", edit);
+                }
+
+                return;
+            }
+
+            if (button.equals("Finish")) { SetupFinished(); }
+            else if (button.equals("Next")) { SetupCredentials(true); }
         }
         else if (screen.equals("Credentials")) {
             int size = ((Form) d).size();
