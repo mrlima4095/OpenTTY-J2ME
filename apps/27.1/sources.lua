@@ -1,5 +1,5 @@
 return {
-    version = "1.19.3",
+    version = "27.1",
     mirror = {
         ["alert"] = { remote = "sys/x11/alert.lua", here = "/bin/alert", description = "Show an alert, optionally with a gauge" },
         ["audio"] = { remote = "file/audio.lua", here = "/bin/audio", description = "Audio Codec Manager" },
