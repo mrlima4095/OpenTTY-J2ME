@@ -309,7 +309,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     // |
     // Graphics
     public Display display = Display.getDisplay(this);
-    public Displayable previous = null
+    public Displayable previous = null;
     // |
     public void commandAction(Command c, Displayable d) {
         String screen = d.getTitle(), button = c.getLabel();
