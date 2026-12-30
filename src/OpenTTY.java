@@ -22,7 +22,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     // |
     public Hashtable attributes = new Hashtable(), fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable();
     // |
-    public String username = loadRMS("OpenRMS", 1), build = "2026-27.1-04x97", chroot = "";
+    public String username = loadRMS("OpenRMS", 1), build = "2026-27.1-04x98", chroot = "";
     public static String passwd() { return loadRMS("OpenRMS", 2); }
     public static boolean passwd(String query) { return query != null && String.valueOf(query.hashCode()).equals(loadRMS("OpenRMS", 2)); }
     //
@@ -36,8 +36,8 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public boolean Setup() {
         boolean user = username.equals(""), password = passwd().equals(""), needHost = isEmpty("/etc/hostname"), needMirror = isEmpty("/etc/mirror"), needBoot = isEmpty("/boot/grub.cfg");
 
-        if (needBoot) { SetupBoot(user || password); return true; }
-        else if (user || password) { SetupCredentials(false, needHost); return true; }
+        if (needBoot) { SetupBoot(user || password || needHost || needMirror); return true; }
+        else if (user || password) { SetupCredentials(false, needHost || needMirror); return true; }
         else if (needHost) { DeviceName(false, needMirror); return true; }
         else if (needMirror) { SetupMirror(false); return true; }
 
@@ -399,7 +399,9 @@ public class OpenTTY extends MIDlet implements CommandListener {
             }
 
             if (bootEntries.size() == 0) { write("/boot/grub.cfg", bootcfg.getBytes(), 0, globals); }
-            if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname")); }
+            if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
+            else if (isEmpty("/etc/hostname")) { DeviceName(true, isEmpty("/etc/mirror")); }
+            else if (isEmpty("/etc/mirror")) { SetupMirror(true); }
             else { SetupFinished(); }
         }
         else if (screen.equals("Boot Config")) {
@@ -408,14 +410,16 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 if (cfg.equals("")) { warn("Boot Config", "Missing boot config!"); }
                 else {
                     write("/boot/grub.cfg", cfg.getBytes(), 0, globals);
-                    if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname")); }
+                    if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
+                    else if (isEmpty("/etc/hostname")) { DeviceName(true, isEmpty("/etc/mirror")); }
+                    else if (isEmpty("/etc/mirror")) { SetupMirror(true); }
                     else { SetupFinished(); }
                 }
             }
-            else { SetupBoot(username.equals("") || passwd().equals("")); }
+            else { SetupBoot(username.equals("") || passwd().equals("") || isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
         }
         else if (screen.equals("Boot Entry")) {
-            if (button.equals("Back")) { SetupBoot(username.equals("") || passwd().equals("")); }
+            if (button.equals("Back")) { SetupBoot(username.equals("") || passwd().equals("") || isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
             else {
                 Form form = (Form) d;
                 String title = ((TextField) form.get(1)).getString().trim();
@@ -445,12 +449,15 @@ public class OpenTTY extends MIDlet implements CommandListener {
                         }
                         ((TextField) form.get(1)).setString("");
                     }
-                    else if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname")); }
+                    else if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
+                    else if (isEmpty("/etc/hostname")) { DeviceName(true, isEmpty("/etc/mirror")); }
+                    else if (isEmpty("/etc/mirror")) { SetupMirror(true); }
                     else { SetupFinished(); }
                 }
             }
         }
         else if (screen.equals("Credentials")) {
+            if (button.equals("Back")) { SetupBoot(username.equals("") || passwd().equals("") || isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); return; }
             int size = ((Form) d).size();
             if (size == 2) {
                 TextField quest = (TextField) ((Form) d).get(1);
@@ -474,21 +481,23 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 }
             }
 
-            if (button.equals("Next")) { DeviceName(true, isEmpty("/etc/mirror")); }
-            else if (button.equals("Finish")) { SetupFinished(); }
+            if (isEmpty("/etc/hostname")) { DeviceName(true, isEmpty("/etc/mirror")); }
+            else if (isEmpty("/etc/mirror")) { SetupMirror(true); }
+            else { SetupFinished(); }
         }
         else if (screen.equals("Device Name")) {
-            if (button.equals("Back")) { display.setCurrent((Form) graphics.get("credentials")); }
+            if (button.equals("Back")) {
+                if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
+                else { SetupBoot(username.equals("") || passwd().equals("") || isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
+            }
             else {
                 String value = ((TextBox) d).getString().trim();
                 if (value.equals("")) { warn("Setup", "A device name is required."); }
                 else {
                     write("/etc/hostname", value, 0, globals);
                     if (isEmpty("/etc/mirror")) { SetupMirror(true); }
+                    else { SetupFinished(); }
                 }
-
-                if (button.equals("Finish")) { SetupFinished(); }
-                else if (button.equals("Next")) { SetupMirror(true); }
             }
         }
         else if (screen.equals("Set mirrors")) {
@@ -500,7 +509,9 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 write("/etc/mirror", (sel == 0 ? "http://opentty.fun" : "https://raw.githubusercontent.com/mrlima4095/OpenTTY-J2ME/refs/heads/main").getBytes(), 0, globals);
                 SetupFinished();
             }
-            else { DeviceName(true, isEmpty("/etc/mirror")); }
+            else if (isEmpty("/etc/hostname")) { DeviceName(true, isEmpty("/etc/mirror")); }
+            else if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
+            else { SetupBoot(true); }
         }
         else if (screen.equals("Running")) {
             if (button.equals("Back")) { 

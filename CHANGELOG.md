@@ -8,6 +8,7 @@ Copyright (C) 2026 - Mr. Lima
 - New top-level VFS directories (e.g. `mkdir /var`, `/usr`) can be created on the real root without being added by default; `touch /[folder]/[folder]/[file]` creates missing parent folders and persists them in `/etc/vfs.conf`
 - `rm` removes new top-level VFS directories with their contents and cleans up `/etc/vfs.conf`; `/bin`, `/etc`, `/lib`, `/root` and `/boot` stay protected
 - Setup boot config lists all `/boot/grub.cfg` entries so you can create several, pick any of them to boot/mount (`root=` + `init=`), or edit the file manually before creating credentials
+- Setup follows Boot Config -> Create Credentials -> Device Name -> Mirrors Config, skipping steps that are already configured so later steps are never missed
 
 [ Lua ]
 
