@@ -464,7 +464,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 write("/etc/mirror", (sel == 0 ? "http://opentty.fun" : "https://raw.githubusercontent.com/mrlima4095/OpenTTY-J2ME/refs/heads/main").getBytes(), 0, globals);
                 SetupFinished();
             }
-            else if (graphics.get("hostname") != null) { display.setCurrent((Form) graphics.get("hostname")); }
+            else if (graphics.get("hostname") != null) { display.setCurrent((TextBox) graphics.get("hostname")); }
             else if (graphics.get("credentials") != null) { display.setCurrent((Form) graphics.get("credentials")); }
             else { display.setCurrent((List) graphics.get("boot")); }
         }
