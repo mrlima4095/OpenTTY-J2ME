@@ -31,6 +31,8 @@ if arg[1] then
 
     local scope = os.scope()
     scope["ROOT"] = root
+
+    print(":: " .. root)
 else
     print("chroot: usage: chroot [options] [root]")
 end
