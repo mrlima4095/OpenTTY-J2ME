@@ -375,11 +375,12 @@ public class OpenTTY extends MIDlet implements CommandListener {
             }
 
             if (bootEntries.size() == 0) { warn("Config. OpenTTY", "Add a boot entry first!"); return; }
-            if (isEmpty("/boot/grub.cfg")) { write("/boot/grub.cfg", bootcfg.getBytes(), 0, globals); }
-            if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
+            else { write("/boot/grub.cfg", bootcfg.getBytes(), 0, globals); }
+
+            if (button.equals("Finish")) { SetupFinished(); }
+            else if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
             else if (isEmpty("/etc/hostname")) { DeviceName(true, isEmpty("/etc/mirror")); }
             else if (isEmpty("/etc/mirror")) { SetupMirror(true); }
-            else { SetupFinished(); }
         }
         else if (screen.equals("Boot Entry")) {
             if (button.equals("Back")) { display.setCurrent((List) graphics.get("boot")); }
