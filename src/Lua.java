@@ -4689,13 +4689,10 @@ public class Lua {
                 }
                 else if (mainCommand.equals("chroot")) {
                     if (cmdArgs.length == 0) { midlet.print("chroot: missing operand", output, id, father); status = 127; } 
-                    else if (cmdArgs[0].equals("/") || cmdArgs[0].startsWith("/mnt/")) { father.put("ROOT", cmdArgs[0]); }
-                    else { midlet.print("chroot: " + cmdArgs[0] + ": invalid path, usage a mount point", output, id, father); status = 2; }
+                    else { father.put("ROOT", cmdArgs[0]); }
                 }
                 else if (mainCommand.equals("builtin") || mainCommand.equals("command")) { Vector payload = new Vector(); payload.addElement(argument); payload.addElement(new Boolean(true)); payload.addElement(FALSE); return exec(payload); }
                 else if (mainCommand.equals("false")) { status = 255; }
-
-                else if (mainCommand.equals("25")) { midlet.print("Merry Christmas", output, id, father); }
 
                 else { midlet.print(mainCommand + ": not found", output, id, father); status = 127; }
                 
