@@ -9,6 +9,7 @@ Copyright (C) 2026 - Mr. Lima
 - `rm` removes new top-level VFS directories with their contents and cleans up `/etc/vfs.conf`; `/bin`, `/etc`, `/lib`, `/root` and `/boot` stay protected
 - Setup boot config lists all `/boot/grub.cfg` entries so you can create several, pick any of them to boot/mount (`root=` + `init=`), or edit the file manually before creating credentials
 - Setup follows Boot Config -> Create Credentials -> Device Name -> Mirrors Config, skipping steps that are already configured so later steps are never missed
+- Setup boot list always includes the default `menuentry "OpenTTY" { root=/ init=/bin/init }` (no version baked into `/boot/grub.cfg`), and Back on Credentials returns to the boot config without saving
 
 [ Lua ]
 

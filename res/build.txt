@@ -266,3 +266,4 @@
 [2026-27.1-04x96]	Setup: create boot entries and edit /boot/grub.cfg manually
 [2026-27.1-04x97]	Setup: list, add and boot multiple boot entries
 [2026-27.1-04x98]	Setup: skip already satisfied steps while advancing through boot config, credentials, device name and mirrors
+[2026-27.1-04x99]	SetupBoot: always include versionless default OpenTTY entry; fix Credentials Back
