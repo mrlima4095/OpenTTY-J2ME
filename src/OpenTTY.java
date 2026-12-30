@@ -348,11 +348,9 @@ public class OpenTTY extends MIDlet implements CommandListener {
             String bootcfg = "set default=0\n\nmenuentry \"OpenTTY\" {\n    root=/\n    init=/bin/init\n}";
 
             if (button.equals("Manual Edit")) {
-                String cur = read("/boot/grub.cfg", globals);
-                if (cur == null || cur.equals("")) { cur = bootcfg; }
-                if (graphics.get("edit") != null) { ((TextBox) graphics.get("edit")).setString(cur); display.setCurrent((TextBox) graphics.get("edit")); }
+                if (graphics.get("edit") != null) { display.setCurrent((TextBox) graphics.get("edit")); }
                 else {
-                    TextBox edit = new TextBox("Boot Config", cur, 31522, TextField.ANY);
+                    TextBox edit = new TextBox("Boot Config", bootcfg, 31522, TextField.ANY);
                     edit.addCommand(new Command("Save", Command.OK, 1));
                     edit.addCommand(new Command("Back", Command.SCREEN, 2));
                     edit.addCommand(new Command("Exit", Command.SCREEN, 2));
@@ -362,8 +360,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
 
                 return;
             }
-
-            if (c == List.SELECT_COMMAND) { return; }
             else if (button.equals("New")) {
                 Form entry = new Form("Boot Entry");
                 entry.append(env(":: Create a boot entry for OpenTTY"));
