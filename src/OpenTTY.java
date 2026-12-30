@@ -446,7 +446,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         else if (screen.equals("Device Name")) {
             if (button.equals("Back")) {
                 if (graphics.get("boot") != null) { display.setCurrent((List) graphics.get("boot")); }
-                else if (graphics.get("credentials") != null) { display.setCurrent((From) graphics.get("credentials")); }
+                else if (graphics.get("credentials") != null) { display.setCurrent((Form) graphics.get("credentials")); }
             }
             else {
                 String value = ((TextBox) d).getString().trim();
