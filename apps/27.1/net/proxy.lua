@@ -2,7 +2,7 @@
 
 
 local scope = { PWD = "/home/", USER = java.midlet.username, ROOT = "/", ALIAS = {} }
-local password = arg[1]
+local username = arg[1]
 local function app()
     local ok, conn, i, o = pcall(socket.connect, "socket://opentty.fun:4096")
     if not ok then
@@ -13,13 +13,20 @@ local function app()
     local address, port = socket.device(conn)
     local _ = io.read(i)
 
-    io.write(password .. "\n", o)
-    local id = string.trim(string.sub(io.read(i), 22))
+    io.write(username .. "\n", o)
+    local reply = io.read(i)
+    if not string.startswith(reply, "Connected. Your ID is ") then
+        print("shprxy: " .. string.trim(tostring(reply)))
+        pcall(io.close, conn, i, o)
+        os.exit(1)
+    end
+
+    local id = string.trim(string.sub(reply, 22))
 
     print("WebProxy ID: " .. id)
 
     os.setproc("id", id)
-    os.setproc("passwd", password)
+    os.setproc("passwd", username)
     os.setproc("name", "web-proxy")
 
     os.scope(scope)
@@ -44,5 +51,5 @@ local function app()
     os.exit()
 end
 
-if password and password ~= "" then java.run(app, "WebProxy")
-else print("shprxy: usage: shprxy [password]") os.exit(2) end
+if username and username ~= "" then java.run(app, "WebProxy")
+else print("shprxy: usage: shprxy [username]") os.exit(2) end
