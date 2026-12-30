@@ -22,7 +22,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     // |
     public Hashtable attributes = new Hashtable(), fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable();
     // |
-    public String username = loadRMS("OpenRMS", 1), build = "2026-27.1-04x93", chroot = "";
+    public String username = loadRMS("OpenRMS", 1), build = "2026-27.1-04x94", chroot = "";
     public static String passwd() { return loadRMS("OpenRMS", 2); }
     public static boolean passwd(String query) { return query != null && String.valueOf(query.hashCode()).equals(loadRMS("OpenRMS", 2)); }
     //
@@ -569,7 +569,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             if (!isHomeDirectory(parent)) { return 127; }
             return writeVfsFile(filename, data);
         } 
-        else if (filename.startsWith("/bin/") || filename.startsWith("/etc/") || filename.startsWith("/lib/") || filename.startsWith("/root/") || filename.startsWith("/boot/")) {
+        else if (filename.startsWith("/") && vfsDirIndex(filename.substring(0, filename.lastIndexOf('/') + 1)) != -1) {
             String full = filename;
             int slash = filename.lastIndexOf('/');
             String dir = slash < 0 ? filename : filename.substring(0, slash + 1);
@@ -577,7 +577,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             int index = vfsDirIndex(dir);
 
             if (name.equals("") || index == -1) { return 2; } 
-            else if (id != 0) { return 13; }
+            else if (id != 0 && (filename.startsWith("/bin/") || filename.startsWith("/etc/") || filename.startsWith("/lib/") || filename.startsWith("/root/") || filename.startsWith("/boot/"))) { return 13; }
             else {
                 if (index >= 6) { registerVfsDir(dir); }
                 int result = writeVfsFile(full, data);
@@ -622,13 +622,13 @@ public class OpenTTY extends MIDlet implements CommandListener {
             } 
             catch (Exception e) { return e instanceof SecurityException ? 13 : 1; } 
         }
-        else if (filename.startsWith("/bin/") || filename.startsWith("/etc/") || filename.startsWith("/lib/") || filename.startsWith("/root/") || filename.startsWith("/boot/")) {
+        else if (filename.startsWith("/") && vfsDirIndex(filename.substring(0, filename.lastIndexOf('/') + 1)) != -1) {
             String full = filename;
             int slash = filename.lastIndexOf('/');
             String dir = slash < 0 ? filename : filename.substring(0, slash + 1);
             String name = slash < 0 ? filename : filename.substring(slash + 1);
             if (name.equals("")) { return 2; }
-            if (id != 0) { return 13; }
+            if (id != 0 && (filename.startsWith("/bin/") || filename.startsWith("/etc/") || filename.startsWith("/lib/") || filename.startsWith("/root/") || filename.startsWith("/boot/"))) { return 13; }
 
             String subdir = dir + name + "/";
             if (fs.containsKey(subdir)) {
@@ -685,7 +685,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
 
                 filename = "/dev/" + filename;
             }
-            else if (filename.startsWith("/bin/") || filename.startsWith("/etc/") || filename.startsWith("/lib/") || filename.startsWith("/root/") || filename.startsWith("/boot/")) {
+            else if (filename.startsWith("/") && vfsDirIndex(filename.substring(0, filename.lastIndexOf('/') + 1)) != -1) {
                 if (filename.startsWith("/root/") && !isRootCaller(scope)) { return null; }
                 String full = filename;
                 int slash = filename.lastIndexOf('/');
@@ -892,7 +892,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         else if (dir.equals("/root")) { return 6; }
         else if (dir.equals("/boot")) { return 7; }
         else if (dir.equals("/dev") || dir.equals("/proc") || dir.equals("/tmp") || dir.equals("/home") || dir.equals("/mnt")) { return -1; }
-        else if (dir.startsWith("/bin/") || dir.startsWith("/lib/") || dir.startsWith("/etc/") || dir.startsWith("/root/") || dir.startsWith("/boot/") || dir.startsWith("/home/")) {
+        else if (dir.startsWith("/") && dir.length() > 1) {
             int h = dir.hashCode();
             if (h < 0) { h = -h; }
             return VFS_RESERVED + (h % VFS_HASH_MOD);
@@ -1161,18 +1161,16 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public Vector listVfsFiles(String dir) { loadVfs(); Vector out = new Vector(); for (Enumeration e = vfsFiles.keys(); e.hasMoreElements();) { String path = (String) e.nextElement(); if (path.startsWith(dir)) { String rest = path.substring(dir.length()); if (rest.indexOf('/') < 0) { out.addElement(rest); } } } return out; }
     public void registerVfsDir(String dir) {
         mountVfsDir(dir);
-        if (dir != null && dir.startsWith("/") && dir.endsWith("/") && dir.lastIndexOf('/', dir.length() - 2) > 0) { persistVfsMount(dir); }
+        if (dir != null && dir.startsWith("/") && dir.endsWith("/") && (dir.lastIndexOf('/', dir.length() - 2) > 0 || vfsDirIndex(dir) >= VFS_RESERVED)) { persistVfsMount(dir); }
     }
     public void mountVfsDir(String dir) {
         if (dir == null || !dir.startsWith("/") || !dir.endsWith("/")) { return; }
         if (!fs.containsKey(dir)) { Vector self = new Vector(); self.addElement(".."); fs.put(dir, self); }
 
         int base = dir.lastIndexOf('/', dir.length() - 2);
-        if (base <= 0) { return; }
-
-        String parent = dir.substring(0, base + 1);
+        String parent = base <= 0 ? "/" : dir.substring(0, base + 1);
         Vector struct = (Vector) fs.get(parent);
-        if (struct == null) { mountVfsDir(parent); struct = (Vector) fs.get(parent); }
+        if (struct == null && !parent.equals("/")) { mountVfsDir(parent); struct = (Vector) fs.get(parent); }
         if (struct != null) {
             String entry = dir.substring(base + 1, dir.length() - 1) + "/";
             if (!struct.contains(entry)) { struct.addElement(entry); }
