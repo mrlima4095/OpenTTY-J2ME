@@ -52,6 +52,7 @@ return {
         ["jdb"] = { remote = "sys/benchmark/main.lua", here = "/bin/jdb", depends = { "forge", "log" }, description = "Debugging API" },
         ["launch"] = { remote = "sys/launch.lua", here = "/bin/launch", description = "Launch Legacy Application" },
         ["life"] = { remote = "games/life", here = "/bin/life", description = "Conway's Game of Life" },
+        ["libcore"] = { remote = "lib/libcore.so", here = "/lib/libcore.so", description = "Some Lua Kernel dependencies" },
         ["libgeo"] = { remote = "lib/libgeo.so", here = "/lib/libgeo.so", riscv = true, description = "OpenTTY C geometry library" },
         ["libinit"] = { remote = "lib/libinit.so", here = "/lib/libinit.so", depends = { "libutil" }, riscv = true, description = "OpenTTY ELF lifecycle test library" },
         ["libutil"] = { remote = "lib/libutil.so", here = "/lib/libutil.so", riscv = true, description = "OpenTTY C utility library" },
