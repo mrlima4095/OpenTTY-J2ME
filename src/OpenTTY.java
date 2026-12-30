@@ -137,28 +137,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
             graphics.put("mirrors", mirrors);
         }
     }
-    /*public void InstallPackages() {
-        List pkgs = new List("Install Packages", List.MULTIPLE);
-        pkgs.addCommand(new Command("Install", Command.OK, 1));
-        pkgs.addCommand(new Command("Skip", Command.SCREEN, 2));
-        pkgs.addCommand(new Command("Back", Command.SCREEN, 3));
-        pkgs.setCommandListener(this);
-        display.setCurrent(pkgs);
-
-        graphics.put("pkgs", pkgs);
-
-        pkgs.setTicker(new Ticker("Indexing..."));
-
-        Process p = new Process(this, "pkg", "/etc/sources", "root", 0, genpid(), null, globals);
-        Hashtable digest = p.lua.run("/etc/sources", read("/etc/sources", globals), null);
-        tmp = (Hashtable) digest.get("object");
-
-        for (Enumeration e = index.keys(); ) {
-            pkg.append();
-        }
-
-        pkgs.setTicker(null);
-    }*/
     public void SetupFinished() {
         setupHistory.removeAllElements();
         Form screen = new Form("OpenTTY " + getAppProperty("MIDlet-Version"));
