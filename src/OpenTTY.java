@@ -22,7 +22,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     // |
     public Hashtable attributes = new Hashtable(), fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable();
     // |
-    public String username = loadRMS("OpenRMS", 1), build = "2026-27.1-04x94", chroot = "";
+    public String username = loadRMS("OpenRMS", 1), build = "2026-27.1-04x95", chroot = "";
     public static String passwd() { return loadRMS("OpenRMS", 2); }
     public static boolean passwd(String query) { return query != null && String.valueOf(query.hashCode()).equals(loadRMS("OpenRMS", 2)); }
     //
@@ -622,21 +622,25 @@ public class OpenTTY extends MIDlet implements CommandListener {
             } 
             catch (Exception e) { return e instanceof SecurityException ? 13 : 1; } 
         }
-        else if (filename.startsWith("/") && vfsDirIndex(filename.substring(0, filename.lastIndexOf('/') + 1)) != -1) {
+        else if (filename.startsWith("/") && filename.length() > 1 && (filename.lastIndexOf('/') <= 0 || vfsDirIndex(filename.substring(0, filename.lastIndexOf('/') + 1)) != -1)) {
             String full = filename;
-            int slash = filename.lastIndexOf('/');
-            String dir = slash < 0 ? filename : filename.substring(0, slash + 1);
-            String name = slash < 0 ? filename : filename.substring(slash + 1);
+            while (full.length() > 1 && full.endsWith("/")) { full = full.substring(0, full.length() - 1); }
+            int slash = full.lastIndexOf('/');
+            String dir = slash <= 0 ? "/" : full.substring(0, slash + 1);
+            String name = full.substring(slash + 1);
             if (name.equals("")) { return 2; }
-            if (id != 0 && (filename.startsWith("/bin/") || filename.startsWith("/etc/") || filename.startsWith("/lib/") || filename.startsWith("/root/") || filename.startsWith("/boot/"))) { return 13; }
 
             String subdir = dir + name + "/";
+            if (id != 0 && (subdir.startsWith("/bin/") || subdir.startsWith("/etc/") || subdir.startsWith("/lib/") || subdir.startsWith("/root/") || subdir.startsWith("/boot/"))) { return 13; }
+
             if (fs.containsKey(subdir)) {
                 clearVfsDirectory(subdir);
-                fs.remove(subdir);
+                Vector mounts = new Vector();
+                for (Enumeration e = fs.keys(); e.hasMoreElements();) { String k = (String) e.nextElement(); if (k.startsWith(subdir)) { mounts.addElement(k); } }
+                for (int i = 0; i < mounts.size(); i++) { fs.remove((String) mounts.elementAt(i)); }
+                unpersistVfsMount(subdir);
                 Vector struct = (Vector) fs.get(dir);
                 if (struct != null) { struct.removeElement(name + "/"); }
-                unpersistVfsMount(subdir);
                 return 0;
             }
 
@@ -1187,11 +1191,16 @@ public class OpenTTY extends MIDlet implements CommandListener {
         try {
             String mount = dir.trim();
             String cfg = read("/etc/vfs.conf", globals);
-            if (cfg.indexOf(mount) != -1) {
-                String out = replace(cfg, "\n" + mount, "");
-                out = replace(out, mount, "");
-                write("/etc/vfs.conf", out, 0, globals);
+            if (cfg == null || cfg.indexOf(mount) == -1) { return; }
+            String[] lines = split(cfg, '\n');
+            String out = "";
+            for (int i = 0; i < lines.length; i++) {
+                String line = lines[i].trim();
+                if (line.length() > 0 && !line.startsWith(mount)) {
+                    out += (out.length() == 0 ? "" : "\n") + line;
+                }
             }
+            if (!out.equals(cfg)) { write("/etc/vfs.conf", out, 0, globals); }
         } catch (Exception e) { }
     }
     public void restoreVfsMounts() {

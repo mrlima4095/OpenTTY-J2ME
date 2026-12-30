@@ -262,3 +262,4 @@
 [2026-27.1-04x92]	graphics.new("edit") accepts max length and input mode (length/max, mode)
 [2026-27.1-04x93]	boot chroot: translate mount/mkdir/chdir paths with ROOT
 [2026-27.1-04x94]	allow creating new top-level VFS directories (mkdir /var, /usr, ...)
+[2026-27.1-04x95]	rm removes new top-level VFS directories and cleans /etc/vfs.conf
