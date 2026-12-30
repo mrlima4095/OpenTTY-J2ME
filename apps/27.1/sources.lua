@@ -56,6 +56,7 @@ return {
         ["kill"] = { remote = "sys/kill.lua", here = "/bin/kill", description = "Sends KILL signal to a process" },
         ["lua"] = { remote = "dev/lua.lua", here = "/bin/lua", description = "Lua Application" },
         ["life"] = { remote = "games/life.lua", here = "/bin/life", canvas = true, description = "Conway's Game of Life" },
+        ["libcore"] = { remote = "lib/libcore.so", here = "/lib/libcore.so", description = "Some Lua Kernel dependencies" },
         ["libconf"] = { remote = "lib/libconf.so", here = "/lib/libconf.so", depends = { "libstr" }, riscv = true, description = "OpenTTY C key=value configuration library" },
         ["libgeo"] = { remote = "lib/libgeo.so", here = "/lib/libgeo.so", riscv = true, description = "OpenTTY C geometry library" },
         ["lib_lcdui"] = { remote = "dev/c4/lcdui.h", here = "/lib/lcdui.h", description = "LCDUI C header for c4 and c4cc" },
