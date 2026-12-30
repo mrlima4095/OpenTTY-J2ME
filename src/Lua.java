@@ -4689,7 +4689,7 @@ public class Lua {
                 }
                 else if (mainCommand.equals("chroot")) {
                     if (cmdArgs.length == 0) { midlet.print("chroot: missing operand", output, id, father); status = 127; } 
-                    else { father.put("ROOT", midlet.joinpath(cmdArgs[0], father)); }
+                    else { String root = midlet.joinpath(cmdArgs[0], father); father.put("ROOT", root); midlet.print(":: " + root, output, id, father); }
                 }
                 else if (mainCommand.equals("builtin") || mainCommand.equals("command")) { Vector payload = new Vector(); payload.addElement(argument); payload.addElement(new Boolean(true)); payload.addElement(FALSE); return exec(payload); }
                 else if (mainCommand.equals("false")) { status = 255; }
