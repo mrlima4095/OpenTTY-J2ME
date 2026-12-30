@@ -131,7 +131,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
             List mirrors = new List("Set mirrors", List.IMPLICIT);
             mirrors.append("opentty.fun [default]", null);
             mirrors.append("github.com [direct - requires TLS support]", null);
-            mirrors.append("Add custom mirror", null);
 
             mirrors.addCommand(new Command("Select", Command.OK, 1));
             if (canBack) { mirrors.addCommand(new Command("Back", Command.SCREEN, 2)); }
@@ -528,39 +527,14 @@ public class OpenTTY extends MIDlet implements CommandListener {
         else if (screen.equals("Set mirrors")) {
             if (c == List.SELECT_COMMAND || button.equals("Select")) {
                 int sel = ((List) d).getSelectedIndex();
-                if (sel == 2) {
-                    TextBox custom = new TextBox("Custom mirror", "", 256, TextField.ANY);
-                    custom.addCommand(new Command("Save", Command.OK, 1));
-                    custom.addCommand(new Command("Back", Command.SCREEN, 2));
-                    custom.addCommand(new Command("Exit", Command.SCREEN, 3));
-                    custom.setCommandListener(this);
-                    display.setCurrent(custom);
-                }
-                else {
-                    String mirror = sel == 0 ? "http://opentty.fun" : sel == 1 ? "https://raw.githubusercontent.com/mrlima4095/OpenTTY-J2ME/refs/heads/main" : ((List) d).getString(sel);
-                    write("/etc/mirror", mirror.getBytes(), 0, globals);
-                    SetupFinished();
-                }
+
+                write("/etc/mirror", (sel == 0 ? "http://opentty.fun" : "https://raw.githubusercontent.com/mrlima4095/OpenTTY-J2ME/refs/heads/main").getBytes(), 0, globals);
+                SetupFinished();
             }
             else if (setupHistory.size() > 0) { int last = setupHistory.size() - 1; Displayable back = (Displayable) setupHistory.elementAt(last); setupHistory.removeElementAt(last); display.setCurrent(back); }
             else if (isEmpty("/etc/hostname")) { DeviceName(true, isEmpty("/etc/mirror")); }
             else if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
             else { SetupBoot(true); }
-        }
-        else if (screen.equals("Custom mirror")) {
-            if (button.equals("Save")) {
-                String mirror = ((TextBox) d).getString().trim();
-                if (mirror.equals("")) { warn("Custom mirror", "Missing mirror!"); }
-                else {
-                    List list = (List) graphics.get("mirrors");
-                    boolean found = false;
-                    for (int i = 3; i < list.size(); i++) { if (list.getString(i).equals(mirror)) { found = true; list.setSelectedIndex(i, true); } }
-                    if (!found) { list.append(mirror, null); list.setSelectedIndex(list.size() - 1, true); }
-                    write("/etc/mirror", mirror.getBytes(), 0, globals);
-                    SetupFinished();
-                }
-            }
-            else if (button.equals("Back")) { display.setCurrent((List) graphics.get("mirrors")); }
         }
         else if (screen.equals("Running")) {
             if (button.equals("Back")) { 
