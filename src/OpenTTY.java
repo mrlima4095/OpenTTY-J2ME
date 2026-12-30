@@ -139,7 +139,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     }
     public void SetupFinished() {
         Form screen = new Form("OpenTTY " + getAppProperty("MIDlet-Version"));
-        screen.append("OpenTTY setup is complete.\n\nExit and reopen the MIDlet to access the system.");
+        screen.append("Setup complete!\n\nEverything is configured and ready. Exit and open OpenTTY again to enter your shell.");
         screen.addCommand(new Command("Exit", Command.EXIT, 1));
         screen.setCommandListener(this);
         display.setCurrent(screen);
