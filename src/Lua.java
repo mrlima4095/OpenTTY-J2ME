@@ -2655,7 +2655,8 @@ public class Lua {
                         dir = (String) midlet.joinpath(dir, father);
                         if (dir.length() > 1 && !dir.endsWith("/")) { dir = dir + "/"; }
 
-                        String chk = midlet.redirect(dir);
+                        String chk = midlet.redirect(midlet.solvepath(dir, father));
+                        dir = chk;
                         if (!chk.equals("/mnt/") && chk.startsWith("/mnt/")) {
                             FileConnection fc = null;
                             try {
@@ -2791,7 +2792,7 @@ public class Lua {
                             int div = line.indexOf('='); 
                             if (line.startsWith("#") || line.length() == 0 || div == -1) { continue; } 
                             else { 
-                                String base = line.substring(0, div).trim(); 
+                                String base = midlet.redirect(midlet.solvepath(line.substring(0, div).trim(), father));
                                 String[] files = midlet.split(line.substring(div + 1).trim(), ','); 
                                 Vector content = new Vector(); 
                                 content.addElement(".."); 
@@ -4967,9 +4968,9 @@ public class Lua {
                     return new Double(0);
                 }
 
-                if (midlet.fs.containsKey(target) || midlet.isHomeDirectory(target)) { father.put("PWD", target); return new Double(0); }
+                String chk = midlet.redirect(midlet.solvepath(target, father));
+                if (midlet.fs.containsKey(target) || midlet.fs.containsKey(chk) || midlet.isHomeDirectory(target)) { father.put("PWD", target); return new Double(0); }
                 else {
-                    String chk = midlet.redirect(target);
                     if (chk.startsWith("/mnt/")) {
                         FileConnection fc = (FileConnection) Connector.open("file:///" + chk.substring(5), Connector.READ); 
                         boolean exist = fc.exists(), dir = fc.isDirectory();
