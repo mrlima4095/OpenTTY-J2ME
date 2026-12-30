@@ -138,7 +138,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
         }
     }
     public void SetupFinished() {
-        setupHistory.removeAllElements();
         Form screen = new Form("OpenTTY " + getAppProperty("MIDlet-Version"));
         screen.append("OpenTTY setup is complete.\n\nExit and reopen the MIDlet to access the system.");
         screen.addCommand(new Command("Exit", Command.EXIT, 1));
@@ -377,7 +376,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
 
             if (bootEntries.size() == 0) { warn("Config. OpenTTY", "Add a boot entry first!"); return; }
             if (isEmpty("/boot/grub.cfg")) { write("/boot/grub.cfg", bootcfg.getBytes(), 0, globals); }
-            setupHistory.addElement(display.getCurrent());
             if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
             else if (isEmpty("/etc/hostname")) { DeviceName(true, isEmpty("/etc/mirror")); }
             else if (isEmpty("/etc/mirror")) { SetupMirror(true); }
@@ -466,8 +464,8 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 write("/etc/mirror", (sel == 0 ? "http://opentty.fun" : "https://raw.githubusercontent.com/mrlima4095/OpenTTY-J2ME/refs/heads/main").getBytes(), 0, globals);
                 SetupFinished();
             }
-            else if (graphics.get("hostname") != null) { display.setCurrent((From) graphics.get("hostname")); }
-            else if (graphics.get("credentials") != null) { display.setCurrent((From) graphics.get("credentials")); }
+            else if (graphics.get("hostname") != null) { display.setCurrent((Form) graphics.get("hostname")); }
+            else if (graphics.get("credentials") != null) { display.setCurrent((Form) graphics.get("credentials")); }
             else { display.setCurrent((List) graphics.get("boot")); }
         }
         else if (screen.equals("Running")) {
