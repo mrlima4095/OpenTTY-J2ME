@@ -85,9 +85,9 @@ public class OpenTTY extends MIDlet implements CommandListener {
             boot.append((String) e.get("title"), null);
         }
         boot.addCommand(new Command(canForward ? "Next" : "Finish", Command.OK, 1));
-        boot.addCommand(new Command("Create boot entry", Command.SCREEN, 2));
+        boot.addCommand(new Command("New", Command.SCREEN, 2));
         boot.addCommand(new Command("Remove", Command.SCREEN, 3));
-        boot.addCommand(new Command("Edit /boot/grub.cfg", Command.SCREEN, 4));
+        boot.addCommand(new Command("Manual Edit", Command.SCREEN, 4));
         boot.addCommand(new Command("Exit", Command.SCREEN, 5));
         boot.setCommandListener(this);
         display.setCurrent(boot);
@@ -369,7 +369,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         else if (screen.equals("Config. OpenTTY")) {
             String bootcfg = "set default=0\n\nmenuentry \"OpenTTY\" {\n    root=/\n    init=/bin/init\n}";
 
-            if (button.equals("Edit /boot/grub.cfg")) {
+            if (button.equals("Manual Edit")) {
                 String cur = read("/boot/grub.cfg", globals);
                 if (cur == null || cur.equals("")) { cur = bootcfg; }
                 if (graphics.get("edit") != null) { ((TextBox) graphics.get("edit")).setString(cur); display.setCurrent((TextBox) graphics.get("edit")); }
@@ -386,9 +386,9 @@ public class OpenTTY extends MIDlet implements CommandListener {
             }
 
             if (c == List.SELECT_COMMAND) { return; }
-            else if (button.equals("Create boot entry")) {
+            else if (button.equals("New")) {
                 Form entry = new Form("Boot Entry");
-                entry.append(env(":: Create a boot entry for /boot/grub.cfg"));
+                entry.append(env(":: Create a boot entry for OpenTTY"));
                 entry.append(new TextField("Title", "OpenTTY", 256, TextField.ANY));
                 entry.append(new TextField("Root", "/", 256, TextField.ANY));
                 entry.append(new TextField("Init", "/bin/init", 256, TextField.ANY));
