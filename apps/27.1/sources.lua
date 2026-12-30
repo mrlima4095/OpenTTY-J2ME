@@ -94,6 +94,7 @@ return {
         ["scan"] = { remote = "net/scan.lua", here = "/bin/scan", description = "Scan TCP ports on a host" },
         ["sed"] = { remote = "file/sed.lua", here = "/bin/sed", description = "String Editor" },
         ["seq"] = { remote = "file/seq", here = "/bin/seq", riscv = true, description = "Print a sequence of numbers" },
+        ["setup"] = { remote = "sys/setup.lua", here = "/bin/setup", description = "OpenTTY Setup Wizard" },
         ["sdk"] = { remote = "dev/sdkme.lua", here = "/bin/sdk", depends = { "forge" }, description = "OpenTTY Application SDK" },
         ["sh"] = { remote = "sys/sh.lua", here = "/bin/sh", description = "OpenTTY Shell" },
         ["sshd"] = { remote = "net/openssh.lua", here = "/bin/sshd", description = "OpenSSH Server for OpenTTY" },
