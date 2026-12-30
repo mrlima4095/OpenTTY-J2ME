@@ -22,7 +22,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     // |
     public Hashtable attributes = new Hashtable(), fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable();
     // |
-    public String username = loadRMS("OpenRMS", 1), build = "2026-27.1-04x95", chroot = "";
+    public String username = loadRMS("OpenRMS", 1), build = "2026-27.1-04x96", chroot = "";
     public static String passwd() { return loadRMS("OpenRMS", 2); }
     public static boolean passwd(String query) { return query != null && String.valueOf(query.hashCode()).equals(loadRMS("OpenRMS", 2)); }
     //
@@ -48,9 +48,10 @@ public class OpenTTY extends MIDlet implements CommandListener {
         else {
             List boot = new List("Config. OpenTTY", List.IMPLICIT);
             boot.append("OpenTTY " + getAppProperty("MIDlet-Version"), null);
-            boot.append("Edit /boot/grub.cfg", null);
-            boot.addCommand(new Command(canForward ? "Select" : "Finish", Command.OK, 1));
-            boot.addCommand(new Command("Exit", Command.SCREEN, 2));
+            boot.append("Create boot entry", null);
+            boot.addCommand(new Command(canForward ? "Next" : "Finish", Command.OK, 1));
+            boot.addCommand(new Command("Edit /boot/grub.cfg", Command.SCREEN, 2));
+            boot.addCommand(new Command("Exit", Command.SCREEN, 3));
             boot.setCommandListener(this);
             display.setCurrent(boot);
 
@@ -328,26 +329,80 @@ public class OpenTTY extends MIDlet implements CommandListener {
             }
         }
         else if (screen.equals("Config. OpenTTY")) {
-            String bootcfg = "set default=0\n\nmenuentry \"OpenTTY\" {\n    root=/\n    init=/bin/init\n}";
+            String bootcfg = "set default=0\n\nmenuentry \"OpenTTY " + getAppProperty("MIDlet-Version") + "\" {\n    root=/\n    init=/bin/init\n}";
 
-            int sel = ((List) d).getSelectedIndex();
-            if (sel == 0) { write("/boot/grub.cfg", bootcfg.getBytes(), 0, globals); }
-            else {
-                if (graphics.get("edit") != null) { display.setCurrent((TextBox) graphics.get("edit")); }
+            if (button.equals("Edit /boot/grub.cfg")) {
+                String cur = read("/boot/grub.cfg", globals);
+                if (cur == null || cur.equals("")) { cur = bootcfg; }
+                if (graphics.get("edit") != null) { ((TextBox) graphics.get("edit")).setString(cur); display.setCurrent((TextBox) graphics.get("edit")); }
                 else {
-                    TextBox edit = new TextBox("Boot Config", bootcfg, 31522, TextField.ANY); 
+                    TextBox edit = new TextBox("Boot Config", cur, 31522, TextField.ANY);
                     edit.addCommand(new Command("Save", Command.OK, 1));
-                    edit.addCommand(new Command("Back", Command.SCREEN, 2)); 
-                    edit.addCommand(new Command("Exit", Command.SCREEN, 2)); 
-                    edit.setCommandListener(this); 
+                    edit.addCommand(new Command("Back", Command.SCREEN, 2));
+                    edit.addCommand(new Command("Exit", Command.SCREEN, 2));
+                    edit.setCommandListener(this);
                     display.setCurrent(edit); graphics.put("edit", edit);
                 }
 
                 return;
             }
 
-            if (button.equals("Finish")) { SetupFinished(); }
-            else if (button.equals("Next")) { SetupCredentials(true, isEmpty("/etc/hostname")); }
+            int sel = ((List) d).getSelectedIndex();
+            if (sel == 0) { write("/boot/grub.cfg", bootcfg.getBytes(), 0, globals); }
+            else {
+                Form entry = new Form("Boot Entry");
+                entry.append(env(":: Create a boot entry for /boot/grub.cfg"));
+                entry.append(new TextField("Title", "OpenTTY " + getAppProperty("MIDlet-Version"), 256, TextField.ANY));
+                entry.append(new TextField("Root", "/", 256, TextField.ANY));
+                entry.append(new TextField("Init", "/bin/init", 256, TextField.ANY));
+                entry.addCommand(new Command("Save", Command.OK, 1));
+                entry.addCommand(new Command("Add", Command.SCREEN, 2));
+                entry.addCommand(new Command("Back", Command.SCREEN, 3));
+                entry.addCommand(new Command("Exit", Command.SCREEN, 4));
+                entry.setCommandListener(this);
+                previous = display.getCurrent();
+                display.setCurrent(entry);
+                return;
+            }
+
+            if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname")); }
+            else { SetupFinished(); }
+        }
+        else if (screen.equals("Boot Config")) {
+            if (button.equals("Save")) {
+                String cfg = ((TextBox) d).getString().trim();
+                if (cfg.equals("")) { warn("Boot Config", "Missing boot config!"); }
+                else {
+                    write("/boot/grub.cfg", cfg.getBytes(), 0, globals);
+                    if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname")); }
+                    else { SetupFinished(); }
+                }
+            }
+            else { display.setCurrent((List) graphics.get("boot")); }
+        }
+        else if (screen.equals("Boot Entry")) {
+            if (button.equals("Back")) { display.setCurrent(previous); }
+            else {
+                Form form = (Form) d;
+                String title = ((TextField) form.get(1)).getString().trim();
+                String root = ((TextField) form.get(2)).getString().trim();
+                String init = ((TextField) form.get(3)).getString().trim();
+                if (title.equals("") || root.equals("") || init.equals("")) { warn("Boot Entry", "Missing data!"); }
+                else {
+                    String line = "menuentry \"" + title + "\" {\n    root=" + root + "\n    init=" + init + "\n}";
+                    String cfg = read("/boot/grub.cfg", globals);
+                    if (cfg == null || cfg.equals("")) { cfg = "set default=0\n\n" + line; }
+                    else { cfg = cfg + "\n\n" + line; }
+                    write("/boot/grub.cfg", cfg.getBytes(), 0, globals);
+
+                    if (button.equals("Add")) {
+                        ((TextField) form.get(1)).setString("");
+                        notice("Boot Entry", "Entry added.", form);
+                    }
+                    else if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname")); }
+                    else { SetupFinished(); }
+                }
+            }
         }
         else if (screen.equals("Credentials")) {
             int size = ((Form) d).size();
