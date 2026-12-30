@@ -49,11 +49,9 @@ public class OpenTTY extends MIDlet implements CommandListener {
 
         bootEntries = new Vector();
         if (cfg == null || cfg.length() == 0) {
-            if (!setupBootLoaded) {
-                Hashtable def = new Hashtable();
-                def.put("title", "OpenTTY"); def.put("root", "/"); def.put("init", "/bin/init");
-                bootEntries.addElement(def);
-            }
+            Hashtable def = new Hashtable();
+            def.put("title", "OpenTTY"); def.put("root", "/"); def.put("init", "/bin/init");
+            bootEntries.addElement(def);
         }
         else {
             String[] lines = split(cfg, '\n');
@@ -81,7 +79,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 }
             }
         }
-        setupBootLoaded = true;
 
         for (int i = 0; i < bootEntries.size(); i++) {
             Hashtable e = (Hashtable) bootEntries.elementAt(i);
@@ -336,7 +333,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public Display display = Display.getDisplay(this);
     public Displayable previous = null;
     public Vector setupHistory = new Vector();
-    public boolean setupBootLoaded = false;
     // |
     public void commandAction(Command c, Displayable d) {
         String screen = d.getTitle(), button = c.getLabel();
@@ -441,7 +437,10 @@ public class OpenTTY extends MIDlet implements CommandListener {
                     else { SetupFinished(); }
                 }
             }
-            else { SetupBoot(username.equals("") || passwd().equals("") || isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
+            else {
+                if (graphics.get("boot") != null) { display.setCurrent((List) graphics.get("boot")); }
+                else { SetupBoot(username.equals("") || passwd().equals("") || isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
+            }
         }
         else if (screen.equals("Boot Entry")) {
             if (button.equals("Back")) { SetupBoot(username.equals("") || passwd().equals("") || isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
