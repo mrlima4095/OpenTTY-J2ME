@@ -2,7 +2,7 @@
 
 local version = "1.6.0"
 local api = os.getenv("VERSION") or getAppProperty("MIDlet-Version")
-local server = os.getenv("REPO") or "http://opentty.fun"
+local server = io.read("/etc/mirror") or "http://opentty.fun"
 
 local function load_sources()
     local ok, sources = pcall(load, io.read("/etc/sources"))
@@ -121,8 +121,8 @@ elseif arg[1] == "remove" then
     end
 elseif arg[1] == "download" then
     if arg[2] and arg[3] then
-        print(":: downloading " .. arg[2] .. " to " .. arg[3])
-        local pkg_name = arg[2]
+        print(":: downloading " .. arg[2])
+        local pkg_name, file = arg[2], os.join(arg[3] or arg[2])
         local pkg = mirror[pkg_name]
 
         if pkg then
@@ -130,11 +130,11 @@ elseif arg[1] == "download" then
 
             local ok, stream = pcall(socket.http.rget, url)
             if ok then
-                ok, err = pcall(io.copy, stream, arg[3])
+                ok, err = pcall(io.copy, stream, file)
                 if not ok then
                     print(":: error downloading " .. pkg_name .. ": " .. tostring(err))
                 else
-                    print(":: downloaded " .. pkg_name .. " to " .. arg[3])
+                    print(":: downloaded " .. pkg_name .. " to " .. file)
                 end
             end
         else
