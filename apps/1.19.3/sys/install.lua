@@ -75,6 +75,7 @@ if arg[1] then
         io.write(url, root .. "etc/mirror")
 
         graphics.display(graphics.new("alert", "Setup", "Installation finished."), previous)
+        os.exit()
     end
 
     graphics.handler(box, {
