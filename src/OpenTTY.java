@@ -382,7 +382,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             else { SetupFinished(); }
         }
         else if (screen.equals("Boot Entry")) {
-            if (button.equals("Back")) { graphics.display((Displayable) graphics.get("boot")); }
+            if (button.equals("Back")) { display.display((List) graphics.get("boot")); }
             else {
                 Form form = (Form) d;
                 String title = ((TextField) form.get(1)).getString().trim();
@@ -412,7 +412,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             }
         }
         else if (screen.equals("Credentials")) {
-            if (button.equals("Back")) { graphics.display((Displayable) graphics.get("boot")); }
+            if (button.equals("Back")) { display.display((List) graphics.get("boot")); }
 
             int size = ((Form) d).size();
             if (size == 2) {
