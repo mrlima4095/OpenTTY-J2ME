@@ -264,3 +264,4 @@
 [2026-27.1-04x94]	allow creating new top-level VFS directories (mkdir /var, /usr, ...)
 [2026-27.1-04x95]	rm removes new top-level VFS directories and cleans /etc/vfs.conf
 [2026-27.1-04x96]	Setup: create boot entries and edit /boot/grub.cfg manually
+[2026-27.1-04x97]	Setup: list, add and boot multiple boot entries
