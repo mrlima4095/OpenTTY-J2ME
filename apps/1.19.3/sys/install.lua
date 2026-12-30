@@ -50,7 +50,7 @@ if arg[1] then
         print(pcall(io.copy, "/etc/sources", root .. "etc/sources"))
 
         print(pcall(io.copy, "/lib/math.lua", root .. "lib/math.lua"))
-        print(pcall(io.copy, "/lib/math.lua", root .. "lib/libcore.so"))
+        print(pcall(io.copy, "/lib/libcore.lua", root .. "lib/libcore.so"))
         print("- files copied!")
     end
 
