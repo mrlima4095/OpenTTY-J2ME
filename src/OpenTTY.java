@@ -85,11 +85,11 @@ public class OpenTTY extends MIDlet implements CommandListener {
             Hashtable e = (Hashtable) bootEntries.elementAt(i);
             boot.append((String) e.get("title"), null);
         }
-        boot.append("Create boot entry", null);
         boot.addCommand(new Command(canForward ? "Next" : "Finish", Command.OK, 1));
-        boot.addCommand(new Command("Boot", Command.SCREEN, 2));
-        boot.addCommand(new Command("Edit /boot/grub.cfg", Command.SCREEN, 3));
-        boot.addCommand(new Command("Exit", Command.SCREEN, 4));
+        boot.addCommand(new Command("Create boot entry", Command.SCREEN, 2));
+        boot.addCommand(new Command("Remove", Command.SCREEN, 3));
+        boot.addCommand(new Command("Edit /boot/grub.cfg", Command.SCREEN, 4));
+        boot.addCommand(new Command("Exit", Command.SCREEN, 5));
         boot.setCommandListener(this);
         display.setCurrent(boot);
 
@@ -161,6 +161,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         pkgs.setTicker(null);
     }*/
     public void SetupFinished() {
+        setupHistory.removeAllElements();
         Form screen = new Form("OpenTTY " + getAppProperty("MIDlet-Version"));
         screen.append("OpenTTY setup is complete.\n\nExit and reopen the MIDlet to access the system.");
         screen.addCommand(new Command("Exit", Command.EXIT, 1));
@@ -332,6 +333,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     // Graphics
     public Display display = Display.getDisplay(this);
     public Displayable previous = null;
+    public Vector setupHistory = new Vector();
     // |
     public void commandAction(Command c, Displayable d) {
         String screen = d.getTitle(), button = c.getLabel();
@@ -384,27 +386,39 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 return;
             }
 
-            int sel = ((List) d).getSelectedIndex();
-            if (c == List.SELECT_COMMAND || button.equals("Boot")) {
-                if (sel >= 0 && sel < bootEntries.size()) { BootEntry(bootEntries.elementAt(sel)); return; }
-                else {
-                    Form entry = new Form("Boot Entry");
-                    entry.append(env(":: Create a boot entry for /boot/grub.cfg"));
-                    entry.append(new TextField("Title", "OpenTTY", 256, TextField.ANY));
-                    entry.append(new TextField("Root", "/", 256, TextField.ANY));
-                    entry.append(new TextField("Init", "/bin/init", 256, TextField.ANY));
-                    entry.addCommand(new Command("Save", Command.OK, 1));
-                    entry.addCommand(new Command("Add", Command.SCREEN, 2));
-                    entry.addCommand(new Command("Back", Command.SCREEN, 3));
-                    entry.addCommand(new Command("Exit", Command.SCREEN, 4));
-                    entry.setCommandListener(this);
-                    previous = display.getCurrent();
-                    display.setCurrent(entry);
-                    return;
+            if (c == List.SELECT_COMMAND) { return; }
+            else if (button.equals("Create boot entry")) {
+                Form entry = new Form("Boot Entry");
+                entry.append(env(":: Create a boot entry for /boot/grub.cfg"));
+                entry.append(new TextField("Title", "OpenTTY", 256, TextField.ANY));
+                entry.append(new TextField("Root", "/", 256, TextField.ANY));
+                entry.append(new TextField("Init", "/bin/init", 256, TextField.ANY));
+                entry.addCommand(new Command("Add", Command.OK, 1));
+                entry.addCommand(new Command("Back", Command.SCREEN, 2));
+                entry.addCommand(new Command("Exit", Command.SCREEN, 3));
+                entry.setCommandListener(this);
+                display.setCurrent(entry);
+                return;
+            }
+            else if (button.equals("Remove")) {
+                int sel = ((List) d).getSelectedIndex();
+                if (sel >= 0 && sel < bootEntries.size()) {
+                    bootEntries.removeElementAt(sel);
+                    ((List) d).delete(sel);
+                    if (bootEntries.size() > 0) { ((List) d).setSelectedIndex(0, true); }
+                    String cfg = "set default=0";
+                    for (int i = 0; i < bootEntries.size(); i++) {
+                        Hashtable e = (Hashtable) bootEntries.elementAt(i);
+                        cfg += "\n\nmenuentry \"" + (String) e.get("title") + "\" {\n    root=" + (String) e.get("root") + "\n    init=" + (String) e.get("init") + "\n}";
+                    }
+                    write("/boot/grub.cfg", (bootEntries.size() == 0 ? "" : cfg).getBytes(), 0, globals);
                 }
+                return;
             }
 
+            if (bootEntries.size() == 0) { warn("Config. OpenTTY", "Add a boot entry first!"); return; }
             if (isEmpty("/boot/grub.cfg")) { write("/boot/grub.cfg", bootcfg.getBytes(), 0, globals); }
+            setupHistory.addElement(display.getCurrent());
             if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
             else if (isEmpty("/etc/hostname")) { DeviceName(true, isEmpty("/etc/mirror")); }
             else if (isEmpty("/etc/mirror")) { SetupMirror(true); }
@@ -414,8 +428,10 @@ public class OpenTTY extends MIDlet implements CommandListener {
             if (button.equals("Save")) {
                 String cfg = ((TextBox) d).getString().trim();
                 if (cfg.equals("")) { warn("Boot Config", "Missing boot config!"); }
+                else if (countbootEntries(cfg) == 0) { warn("Boot Config", "Add a boot entry first!"); }
                 else {
                     write("/boot/grub.cfg", cfg.getBytes(), 0, globals);
+                    setupHistory.addElement(display.getCurrent());
                     if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
                     else if (isEmpty("/etc/hostname")) { DeviceName(true, isEmpty("/etc/mirror")); }
                     else if (isEmpty("/etc/mirror")) { SetupMirror(true); }
@@ -444,26 +460,22 @@ public class OpenTTY extends MIDlet implements CommandListener {
                     }
                     write("/boot/grub.cfg", cfg.getBytes(), 0, globals);
 
-                    if (button.equals("Add")) {
-                        List menu = (List) graphics.get("boot");
-                        if (menu != null) {
-                            menu.delete(menu.size() - 1);
-                            menu.append(title, null);
-                            menu.append("Create boot entry", null);
-                            menu.setSelectedIndex(menu.size() - 2, true);
-                            display.setCurrent(menu);
-                        }
-                        ((TextField) form.get(1)).setString("");
+                    List menu = (List) graphics.get("boot");
+                    if (menu != null) {
+                        menu.append(title, null);
+                        menu.setSelectedIndex(menu.size() - 1, true);
+                        display.setCurrent(menu);
                     }
-                    else if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
-                    else if (isEmpty("/etc/hostname")) { DeviceName(true, isEmpty("/etc/mirror")); }
-                    else if (isEmpty("/etc/mirror")) { SetupMirror(true); }
-                    else { SetupFinished(); }
+                    ((TextField) form.get(1)).setString("");
                 }
             }
         }
         else if (screen.equals("Credentials")) {
-            if (button.equals("Back")) { SetupBoot(username.equals("") || passwd().equals("") || isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); return; }
+            if (button.equals("Back")) {
+                if (setupHistory.size() > 0) { int last = setupHistory.size() - 1; Displayable back = (Displayable) setupHistory.elementAt(last); setupHistory.removeElementAt(last); display.setCurrent(back); }
+                else { SetupBoot(username.equals("") || passwd().equals("") || isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
+                return;
+            }
             int size = ((Form) d).size();
             if (size == 2) {
                 TextField quest = (TextField) ((Form) d).get(1);
@@ -487,13 +499,15 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 }
             }
 
+            setupHistory.addElement(display.getCurrent());
             if (isEmpty("/etc/hostname")) { DeviceName(true, isEmpty("/etc/mirror")); }
             else if (isEmpty("/etc/mirror")) { SetupMirror(true); }
             else { SetupFinished(); }
         }
         else if (screen.equals("Device Name")) {
             if (button.equals("Back")) {
-                if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
+                if (setupHistory.size() > 0) { int last = setupHistory.size() - 1; Displayable back = (Displayable) setupHistory.elementAt(last); setupHistory.removeElementAt(last); display.setCurrent(back); }
+                else if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
                 else { SetupBoot(username.equals("") || passwd().equals("") || isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
             }
             else {
@@ -501,6 +515,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 if (value.equals("")) { warn("Setup", "A device name is required."); }
                 else {
                     write("/etc/hostname", value, 0, globals);
+                    setupHistory.addElement(display.getCurrent());
                     if (isEmpty("/etc/mirror")) { SetupMirror(true); }
                     else { SetupFinished(); }
                 }
@@ -515,6 +530,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 write("/etc/mirror", (sel == 0 ? "http://opentty.fun" : "https://raw.githubusercontent.com/mrlima4095/OpenTTY-J2ME/refs/heads/main").getBytes(), 0, globals);
                 SetupFinished();
             }
+            else if (setupHistory.size() > 0) { int last = setupHistory.size() - 1; Displayable back = (Displayable) setupHistory.elementAt(last); setupHistory.removeElementAt(last); display.setCurrent(back); }
             else if (isEmpty("/etc/hostname")) { DeviceName(true, isEmpty("/etc/mirror")); }
             else if (username.equals("") || passwd().equals("")) { SetupCredentials(true, isEmpty("/etc/hostname") || isEmpty("/etc/mirror")); }
             else { SetupBoot(true); }
