@@ -166,13 +166,16 @@ _start:
     ecall
 
 # ============================================================
-# Wrapper generator: li a7, #LIB_*; ecall; ret
+# Wrapper generator: dispatch via t0/t1 (preserves a7 for 8-arg
+# calls such as printf varargs); legacy li a7,#LIB_* binaries
+# remain supported by the emulator.
 # ============================================================
 .macro LIBWRAP id, name
     .globl \name
     .type \name, %function
 \name:
-    li      a7, \id
+    li      t0, \id
+    li      t1, 0x4F545459
     ecall
     ret
 .endm

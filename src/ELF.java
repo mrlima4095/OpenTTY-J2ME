@@ -8,7 +8,7 @@ import javax.microedition.rms.*;
 import java.util.*;
 import java.io.*;
 // |
-// ELF RISC-V 32 Emulator (RV32IM)
+// ELF RISC-V 32 Emulator (RV32IM + RV32F/D floating point)
 public class ELF implements CommandListener, ItemCommandListener, ItemStateListener {
     private static final boolean LITE_EDITION = false;
 
@@ -24,6 +24,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     // Memory and registers
     private byte[] memory;
     private int[] registers;
+    private long[] fpRegisters; // RV32F/D: f0..f31, FLEN=64 (D uses full 64-bit regs; S is NaN-boxed)
     private int[] signalHandlers;
     private int pc;
     private boolean running;
@@ -72,13 +73,17 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     private static final int EI_NIDENT = 16, ELFCLASS32 = 1, ELFDATA2LSB = 1, EM_RISCV = 243, ET_EXEC = 2, ET_DYN = 3, PT_LOAD = 1, PT_DYNAMIC = 2, PT_INTERP = 3, PT_NOTE = 4;
     
     // RISC-V register constants (a0-a7 = x10-x17; a7 carries the syscall number)
+    private static final int REG_T0 = 5, REG_T1 = 6;
     private static final int REG_A0 = 10, REG_A1 = 11, REG_A2 = 12, REG_A3 = 13, REG_A7 = 17;
+    private static final int LIB_MAGIC = 0x4F545459; // "OTTY": LIBWRAP dispatches via t0/t1, preserving a7
     private static final int REG_SP = 2, REG_GP = 3, REG_LR = 1, REG_PC = 31;
     
-    // Opcodes RV32I
+    // Opcodes RV32I and RV32F/D
     private static final int RV_OP_LUI = 0x37, RV_OP_AUIPC = 0x17, RV_OP_JAL = 0x6F, RV_OP_JALR = 0x67,
         RV_OP_BRANCH = 0x63, RV_OP_LOAD = 0x03, RV_OP_STORE = 0x23, RV_OP_OPIMM = 0x13, RV_OP_OP = 0x33,
-        RV_OP_MISCMEM = 0x0F, RV_OP_SYSTEM = 0x73;
+        RV_OP_MISCMEM = 0x0F, RV_OP_SYSTEM = 0x73, RV_OP_LOAD_FP = 0x07, RV_OP_STORE_FP = 0x27,
+        RV_OP_FMADD = 0x43, RV_OP_FMSUB = 0x47, RV_OP_FNMSUB = 0x4B, RV_OP_FNMADD = 0x4F,
+        RV_OP_OP_FP = 0x53;
     
     // Kernel syscalls (Linux RISC-V / asm-generic unistd.h numbering).
     // Calling convention stays RISC-V: ecall, a7=nr, a0-a5=args, ret in a0.
@@ -229,6 +234,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         this.pid = pid == null ? midlet.genpid() : pid;
         this.memory = new byte[midlet.memory_size * 1024];
         this.registers = new int[32];
+        this.fpRegisters = new long[32];
         this.running = false;
         this.nextJmpBufId = 1;
         this.stackPointer = memory.length - 1024;
@@ -2449,6 +2455,65 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         for (int i = tmp.length() - 1; i >= 0; i--) { sb.append(tmp.charAt(i)); }
     }
 
+    // C-style %f/%e/%g formatting without java.util.Formatter (CLDC-1.0).
+    private static double libcPow10(int n) {
+        double v = 1.0;
+        for (int i = 0; i < n; i++) { v *= 10.0; }
+        return v;
+    }
+    private static String libcFixed(double a, int prec) {
+        double scale = libcPow10(prec);
+        double scaled = a * scale;
+        if (scaled >= 9.0e15 || Double.isInfinite(scaled)) { return Double.toString(a); }
+        long units = (long) Math.floor(scaled + 0.5);
+        String digits = String.valueOf(units);
+        if (prec <= 0) { return digits; }
+        if (digits.length() <= prec) {
+            StringBuffer z = new StringBuffer("0.");
+            for (int i = digits.length(); i < prec; i++) { z.append('0'); }
+            return z.append(digits).toString();
+        }
+        int split = digits.length() - prec;
+        return digits.substring(0, split) + "." + digits.substring(split);
+    }
+    private static String libcFormatDouble(double d, char conv, int precision) {
+        if (Double.isNaN(d)) { return "nan"; }
+        if (Double.isInfinite(d)) { return d < 0.0 ? "-inf" : "inf"; }
+        boolean neg = Double.doubleToLongBits(d) < 0; // preserves sign of -0.0
+        double a = Math.abs(d);
+        String body;
+        if (conv == 'f') {
+            body = libcFixed(a, precision < 0 ? 6 : precision);
+        } else {
+            int prec = precision < 0 ? 6 : precision;
+            int exp = 0;
+            if (a != 0.0) {
+                while (a >= 10.0) { a /= 10.0; exp++; }
+                while (a < 1.0) { a *= 10.0; exp--; }
+            }
+            if (conv == 'e') {
+                body = libcFixed(a, prec);
+                if (body.endsWith(".0")) { body = body.substring(0, body.length() - 2); }
+                body += "e" + (exp < 0 ? "-" : "+") + (exp < 10 ? "0" : "") + String.valueOf(exp < 0 ? -exp : exp);
+            } else { // %g: significant digits, trim trailing zeros
+                int sig = prec < 1 ? 1 : prec;
+                if (exp < -4 || exp >= sig) {
+                    body = libcFixed(a, sig - 1);
+                    while (body.length() > 1 && body.charAt(body.length() - 1) == '0') { body = body.substring(0, body.length() - 1); }
+                    if (body.endsWith(".")) { body = body.substring(0, body.length() - 1); }
+                    body += "e" + (exp < 0 ? "-" : "+") + (exp < 10 ? "0" : "") + String.valueOf(exp < 0 ? -exp : exp);
+                } else {
+                    body = libcFixed(Math.abs(d), sig - 1 - exp);
+                    if (body.indexOf('.') >= 0) {
+                        while (body.charAt(body.length() - 1) == '0') { body = body.substring(0, body.length() - 1); }
+                        if (body.endsWith(".")) { body = body.substring(0, body.length() - 1); }
+                    }
+                }
+            }
+        }
+        return (neg ? "-" : "") + body;
+    }
+
     private String libcFormat(int fmt, int regBase) {
         StringBuffer out = new StringBuffer();
         libcArgInit(regBase);
@@ -2469,8 +2534,12 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             }
             while (spec == '-' || spec == '+' || spec == ' ' || spec == '0' || spec == '#') { i++; spec = memByte(fmt + i); }
             while (spec >= '0' && spec <= '9') { i++; spec = memByte(fmt + i); }
-            if (spec == '.') { i++; spec = memByte(fmt + i); }
-            while (spec >= '0' && spec <= '9') { i++; spec = memByte(fmt + i); }
+            int precision = -1;
+            if (spec == '.') {
+                i++; spec = memByte(fmt + i);
+                precision = 0;
+                while (spec >= '0' && spec <= '9') { precision = precision * 10 + (spec - '0'); i++; spec = memByte(fmt + i); }
+            }
             i++;
 
             boolean is64 = len >= 2;
@@ -2501,8 +2570,7 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                     libcAppendHex(out, libcNext32(), false);
                     break;
                 case 'f': case 'e': case 'g':
-                    libcNext64();
-                    out.append('0');
+                    out.append(libcFormatDouble(Double.longBitsToDouble(libcNext64()), (char) spec, precision));
                     break;
                 case '%':
                     out.append('%');
@@ -2629,8 +2697,14 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
                 break;
             case RV_OP_LOAD: rvLoad(funct3, rd, getReg(rs1) + iImm(instruction)); break;
             case RV_OP_STORE: rvStore(funct3, getReg(rs1) + sImm(instruction), getReg(rs2)); break;
+            case RV_OP_LOAD_FP: rvLoadFP(funct3, rd, getReg(rs1) + iImm(instruction)); break;
+            case RV_OP_STORE_FP: rvStoreFP(funct3, rs2, getReg(rs1) + sImm(instruction)); break;
             case RV_OP_OPIMM: rvOpImm(rd, funct3, rs1, iImm(instruction), instruction); break;
             case RV_OP_OP: rvOp(rd, funct3, funct7, rs1, rs2); break;
+            case RV_OP_OP_FP: rvOpFP(rd, funct3, funct7, rs1, rs2); break;
+            case RV_OP_FMADD: case RV_OP_FMSUB: case RV_OP_FNMSUB: case RV_OP_FNMADD:
+                rvFmaFP(opcode, funct3, funct7, rd, rs1, rs2, (instruction >> 27) & 0x1F);
+                break;
             case RV_OP_MISCMEM: break; // FENCE
             case RV_OP_SYSTEM:
                 if (instruction == 0x00000073) { handleSyscall(registers[REG_A7]); } // ecall
@@ -2720,6 +2794,144 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             default: return;
         }
         setReg(rd, v);
+    }
+
+    // RV32F/RV32D floating point: f0..f31 are 64-bit registers (FLEN=64);
+    // single-precision values occupy the low 32 bits with NaN-boxed upper bits.
+    private float fpSingle(int reg) {
+        return (fpRegisters[reg] >>> 32) == 0xFFFFFFFFL
+            ? Float.intBitsToFloat((int) fpRegisters[reg]) : Float.NaN;
+    }
+    private void setFpSingle(int reg, float f) {
+        if (reg != 0) { fpRegisters[reg] = 0xFFFFFFFF00000000L | (Float.floatToIntBits(f) & 0xFFFFFFFFL); }
+    }
+    private double fpDouble(int reg) { return Double.longBitsToDouble(fpRegisters[reg]); }
+    private void setFpDouble(int reg, double d) {
+        if (reg != 0) { fpRegisters[reg] = Double.doubleToLongBits(d); }
+    }
+    private int fpClassSingle(int reg) {
+        int b = (int) fpRegisters[reg], exp = (b >>> 23) & 0xFF, frac = b & 0x7FFFFF;
+        boolean neg = (b >>> 31) != 0;
+        if (exp == 0xFF) {
+            if (frac == 0) { return 1 << (neg ? 0 : 7); }
+            return 1 << ((frac & 0x400000) == 0 ? 8 : 9);
+        }
+        if (exp == 0) { return 1 << (neg ? (frac == 0 ? 3 : 2) : (frac == 0 ? 4 : 5)); }
+        return 1 << (neg ? 1 : 6);
+    }
+    private int fpClassDouble(int reg) {
+        long b = fpRegisters[reg];
+        int exp = (int) ((b >>> 52) & 0x7FF);
+        long frac = b & 0x000FFFFFFFFFFFFFL;
+        boolean neg = b < 0;
+        if (exp == 0x7FF) {
+            if (frac == 0) { return 1 << (neg ? 0 : 7); }
+            return 1 << ((frac & (1L << 51)) == 0 ? 8 : 9);
+        }
+        if (exp == 0) { return 1 << (neg ? (frac == 0 ? 3 : 2) : (frac == 0 ? 4 : 5)); }
+        return 1 << (neg ? 1 : 6);
+    }
+    private int fpToInt(float f, boolean unsigned) {
+        if (Float.isNaN(f)) { return unsigned ? -1 : Integer.MAX_VALUE; }
+        if (unsigned) {
+            if (f <= 0.0f) { return 0; }
+            if (f >= 4294967296.0f) { return -1; }
+            return (int) (long) f;
+        }
+        return (int) f; // Java saturates NaN/overflow the same way RV32F requires
+    }
+    private int fpToInt(double d, boolean unsigned) {
+        if (Double.isNaN(d)) { return unsigned ? -1 : Integer.MAX_VALUE; }
+        if (unsigned) {
+            if (d <= 0.0) { return 0; }
+            if (d >= 4294967296.0) { return -1; }
+            return (int) (long) d;
+        }
+        return (int) d;
+    }
+    private void rvLoadFP(int funct3, int rd, int addr) {
+        if (funct3 == 2) { // FLW
+            if (addr >= 0 && addr + 3 < memory.length) { setFpSingle(rd, Float.intBitsToFloat(readIntLE(memory, addr))); }
+        } else if (funct3 == 3) { // FLD
+            if (addr >= 0 && addr + 7 < memory.length) {
+                long bits = (readIntLE(memory, addr) & 0xFFFFFFFFL) | (((long) readIntLE(memory, addr + 4)) << 32);
+                setFpDouble(rd, Double.longBitsToDouble(bits));
+            }
+        }
+    }
+    private void rvStoreFP(int funct3, int rs2, int addr) {
+        if (funct3 == 2) { // FSW
+            if (addr >= 0 && addr + 3 < memory.length) { writeIntLE(memory, addr, (int) fpRegisters[rs2]); }
+        } else if (funct3 == 3) { // FSD
+            if (addr >= 0 && addr + 7 < memory.length) {
+                writeIntLE(memory, addr, (int) fpRegisters[rs2]);
+                writeIntLE(memory, addr + 4, (int) (fpRegisters[rs2] >>> 32));
+            }
+        }
+    }
+    private void rvOpFP(int rd, int funct3, int funct7, int rs1, int rs2) {
+        if (funct7 == 0x20) { setFpSingle(rd, (float) fpDouble(rs1)); return; } // fcvt.s.d
+        if (funct7 == 0x21) { setFpDouble(rd, (double) fpSingle(rs1)); return; } // fcvt.d.s
+        if ((funct7 & 1) != 0) { // double precision (funct7 odd)
+            double a = fpDouble(rs1), b = fpDouble(rs2), r = 0.0;
+            switch (funct7 & 0x7E) {
+                case 0x00: r = a + b; break; // fadd.d
+                case 0x04: r = a - b; break; // fsub.d
+                case 0x08: r = a * b; break; // fmul.d
+                case 0x0C: r = a / b; break; // fdiv.d
+                case 0x2C: r = Math.sqrt(a); break; // fsqrt.d
+                case 0x10: { // fsgnj/fsgnjn/fsgnjx.d
+                    long sa = fpRegisters[rs1] & 0x8000000000000000L, sb = fpRegisters[rs2] & 0x8000000000000000L;
+                    long sign = funct3 == 0 ? sb : (funct3 == 1 ? (sb ^ 0x8000000000000000L) : (sa ^ sb));
+                    setFpDouble(rd, Double.longBitsToDouble((fpRegisters[rs1] & 0x7FFFFFFFFFFFFFFFL) | sign));
+                    return;
+                }
+                case 0x14: r = funct3 == 0 ? Math.min(a, b) : Math.max(a, b); break; // fmin/fmax.d
+                case 0x50: setReg(rd, funct3 == 2 ? (a == b ? 1 : 0) : (funct3 == 1 ? (a < b ? 1 : 0) : (a <= b ? 1 : 0))); return;
+                case 0x60: setReg(rd, fpToInt(a, rs2 == 1)); return; // fcvt.w.d / fcvt.wu.d
+                case 0x68: setFpDouble(rd, rs2 == 1 ? (double) (getReg(rs1) & 0xFFFFFFFFL) : (double) getReg(rs1)); return; // fcvt.d.w / fcvt.d.wu
+                case 0x70: setReg(rd, fpClassDouble(rs1)); return; // fclass.d
+                default: return;
+            }
+            setFpDouble(rd, r);
+        } else { // single precision
+            float a = fpSingle(rs1), b = fpSingle(rs2), r = 0.0f;
+            switch (funct7) {
+                case 0x00: r = a + b; break; // fadd.s
+                case 0x04: r = a - b; break; // fsub.s
+                case 0x08: r = a * b; break; // fmul.s
+                case 0x0C: r = a / b; break; // fdiv.s
+                case 0x2C: r = (float) Math.sqrt(a); break; // fsqrt.s
+                case 0x10: { // fsgnj/fsgnjn/fsgnjx.s
+                    int sa = ((int) fpRegisters[rs1]) & 0x80000000, sb = ((int) fpRegisters[rs2]) & 0x80000000;
+                    int sign = funct3 == 0 ? sb : (funct3 == 1 ? (sb ^ 0x80000000) : (sa ^ sb));
+                    setFpSingle(rd, Float.intBitsToFloat((((int) fpRegisters[rs1]) & 0x7FFFFFFF) | sign));
+                    return;
+                }
+                case 0x14: r = funct3 == 0 ? Math.min(a, b) : Math.max(a, b); break; // fmin/fmax.s
+                case 0x50: setReg(rd, funct3 == 2 ? (a == b ? 1 : 0) : (funct3 == 1 ? (a < b ? 1 : 0) : (a <= b ? 1 : 0))); return;
+                case 0x60: setReg(rd, fpToInt(a, rs2 == 1)); return; // fcvt.w.s / fcvt.wu.s
+                case 0x68: setFpSingle(rd, rs2 == 1 ? (float) (getReg(rs1) & 0xFFFFFFFFL) : (float) getReg(rs1)); return; // fcvt.s.w / fcvt.s.wu
+                case 0x70: setReg(rd, funct3 == 0 ? (int) fpRegisters[rs1] : fpClassSingle(rs1)); return; // fmv.x.w / fclass.s
+                case 0x78: setFpSingle(rd, Float.intBitsToFloat(getReg(rs1))); return; // fmv.w.x
+                default: return;
+            }
+            setFpSingle(rd, r);
+        }
+    }
+    private void rvFmaFP(int opcode, int funct3, int funct7, int rd, int rs1, int rs2, int rs3) {
+        boolean negProd = (opcode == RV_OP_FNMSUB || opcode == RV_OP_FNMADD);
+        boolean addC = (opcode == RV_OP_FMADD || opcode == RV_OP_FNMADD);
+        if ((funct7 & 1) != 0) { // D format (instruction bit 25)
+            double p = fpDouble(rs1) * fpDouble(rs2), c = fpDouble(rs3);
+            if (negProd) { p = -p; }
+            setFpDouble(rd, addC ? (p + c) : (p - c));
+        } else {
+            float a = fpSingle(rs1), b = fpSingle(rs2), c = fpSingle(rs3);
+            double p = (double) a * (double) b;
+            if (negProd) { p = -p; }
+            setFpSingle(rd, (float) (addC ? (p + (double) c) : (p - (double) c)));
+        }
     }
 
     private void executeInitFunctions() {
@@ -3120,6 +3332,11 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     // Syscalls Handler
     // |
     private void handleSyscall(int number) {
+        if (registers[REG_T1] == LIB_MAGIC && registers[REG_T0] >= LIB_BASE) {
+            int libId = registers[REG_T0];
+            registers[REG_T1] = 0; // consume the marker so following raw syscalls are not misrouted
+            handleLibraryCall(libId - LIB_BASE); return;
+        }
         if (midlet.debug && number != SYS_GETTIMEOFDAY && number != SYS_GETPID) { midlet.print("Syscall " + number + " (a7=" + registers[REG_A7] + ")", stdout, id, scope); }
         if (number >= LIB_BASE) { handleLibraryCall(number - LIB_BASE); return; }
         int savedPC = pc;

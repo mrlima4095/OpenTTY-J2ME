@@ -10,7 +10,7 @@ Java ME (J2ME) mobile devices. It ships as a single MIDlet and bundles:
 
 - a **POSIX-like shell** with a virtual filesystem and process management,
 - a **Lua 5.x interpreter** tailored for low-memory devices,
-- a **RISC-V RV32IM ELF emulator** with a guest C runtime (`lib32.s` / `libc.s`),
+- a **RISC-V RV32IM(FD) ELF emulator** with a guest C runtime (`lib32.s` / `libc.s`),
 - **graphics**, **network**, and **audio** APIs.
 
 All of it runs inside a constrained CLDC-1.0 / MIDP-2.0 environment, turning
@@ -48,7 +48,7 @@ legacy handsets into a portable scripting platform.
 
 - RV32IM ELF executable loading (`ET_EXEC`, `EM_RISCV` 243, 32-bit LE)
 - Linux EABI syscall emulation on a 1 MB virtual memory with segment management
-- RV32I core + M extension (mul/div/rem), guest C runtime in `res/lib/`
+- RV32I core + M extension (mul/div/rem), optional RV32F/D float (`-fp`; `float`/`double`, FMA, conversions, `%f/%e/%g`), guest C runtime in `res/lib/`
 - Dynamic loading of `-shared` libraries (`.so`): `DT_NEEDED`, `.rela.plt`/`.rela.dyn` (RELA), `R_RISCV_JUMP_SLOT`/`R_RISCV_COPY`/`R_RISCV_RELATIVE`
 
 ### File System
@@ -180,7 +180,7 @@ graphics.display(form)
 ### Features
 
 - RV32IM ELF executable loading (`ET_EXEC`, `EM_RISCV`, entry ≤ 1 MB)
-- RV32I instruction emulation plus M extension (`mul`/`mulh`/`div`/`rem`)
+- RV32I instruction emulation plus M extension (`mul`/`mulh`/`div`/`rem`) and optional RV32F/D (`fadd.s/d`, `fsqrt`, FMA, conversions, `flw`/`fsw`/`fld`/`fsd`)
 - Linux EABI syscalls + library syscalls (`LIB_BASE` 1000: string/memory/printf/sprintf/malloc/RISC-V runtime helpers)
 - LCDUI guest ABI (`res/lib/lcdui.h`): `Form`, `List`, `TextBox`, `Alert`, fields, text items and commands with queued events. See [`docs/ELF/LCDUI.md`](docs/ELF/LCDUI.md) for the C API and examples.
 - 1 MB virtual memory with segment management

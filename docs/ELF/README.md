@@ -26,10 +26,11 @@ OpenTTY accepts:
 
 - ELF32, little-endian, `EM_RISCV` (`243`).
 - `ET_EXEC` applications and `ET_DYN` shared objects.
-- RV32I plus the M extension: `-march=rv32im -mabi=ilp32`.
+- RV32I plus the M extension (`-march=rv32im -mabi=ilp32`), or RV32IMFD with
+  `-fp` (`-march=rv32imfd -mabi=ilp32`) for single/double floating point.
 - Executable entry addresses below `0x100000`; total guest memory is 1 MiB.
 
-Do not target ARM, x86, RVC/compressed instructions, floating point, atomics,
+Do not target ARM, x86, RVC/compressed instructions, atomics,
 
 The runtime starts a normal C entry point:
 
@@ -103,6 +104,7 @@ Copy the result to `/bin/` on the device, or package it as described below.
 | --- | --- |
 | `-o <file>` | Output filename. Default: first source basename. |
 | `-T <addr>` | Start `.text` at an address. Default: `0x10000` for executables and `0x20000` for shared objects. |
+| `-fp` | Enable RV32F/D instructions (`-march=rv32imfd`); keep `-mabi=ilp32`. |
 | `-stdlib` | Link `res/lib/libc.s`; use for most C programs. |
 | `-lib` | Link legacy `res/lib/lib32.s`. |
 | `-shared` | Produce an `ET_DYN` shared object. |
@@ -110,7 +112,8 @@ Copy the result to `/bin/` on the device, or package it as described below.
 | `-keep` | Keep intermediate objects beside the output. |
 
 The script compiles C using `-march=rv32im -mabi=ilp32 -nostdlib -static` and
-`-fno-builtin`. It does not accept arbitrary compiler flags or include paths.
+`-fno-builtin` (or `rv32imfd` with `-fp`). It does not accept arbitrary compiler
+flags or include paths.
 For external projects, copy `opentty.h` and `lcdui.h` into the source tree.
 
 Multiple C or assembly sources can be compiled together:
@@ -132,8 +135,13 @@ There is no host C library. Do not include `<stdio.h>`, `<stdlib.h>`,
 - `int`, `long`, and pointers are 32-bit (`ilp32`).
 - `long long` is supported by the supplied RV32 runtime helpers.
 - Integer multiplication, division, and remainder are supported.
-- Do not use `float` or `double`. `%f`, `%e`, and `%g` consume an argument but
-  print `0`.
+- `float` and `double` require `-fp` (RV32F/D instructions, emulated with Java
+  `Float`/`Double`; rounding mode defaults to round-to-nearest-even). Pass
+  doubles through memory (`fld`/`fsd`) rather than FP register pairs when
+  mixing 32-bit integer ABI calls, since the ABI stays `ilp32` even with `-fp`.
+  `%f`, `%e`, and `%g` in `printf`/`sprintf`/`snprintf` read a 64-bit double
+  argument and format it (default precision 6); `nan` and `inf` are printed as
+  `nan`/`inf`. Binaries built without `-fp` run unchanged.
 - Code, data, stack, heap, and loaded libraries share 1 MiB of guest RAM.
 - `malloc` is first-fit with splitting; `free` merges neighbouring blocks and
   returns a trailing block to the bump region, so mixed-size churn is safe.
@@ -669,8 +677,9 @@ file /tmp/hello
 riscv64-unknown-elf-readelf -h -l /tmp/hello
 ```
 
-If loading fails, confirm ELF32 little-endian, `ET_EXEC`, `EM_RISCV`, RV32IM,
-and an entry below `0x100000`. If an app crashes, check every allocation and I/O
-result, remove unsupported host-library dependencies, reduce memory use, avoid
-floating point, and add `printf` checkpoints. `src/ELF.java` is the final
+If loading fails, confirm ELF32 little-endian, `ET_EXEC`, `EM_RISCV`, RV32IM
+(or RV32IMFD for `-fp` binaries), and an entry below `0x100000`. If an app
+crashes, check every allocation and I/O result, remove unsupported host-library
+dependencies, reduce memory use, rebuild float apps with `-fp`, and add `printf`
+checkpoints. `src/ELF.java` is the final
 reference for loader, heap, syscall, process, and LCDUI behavior.
