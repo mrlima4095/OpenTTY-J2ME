@@ -144,16 +144,6 @@ local function parse_sources_text(text)
     return eval_lua(text)
 end
 
-local function fetch_sources(version)
-    if not version or version == "" then return nil end
-    local url = server .. "/apps/" .. version .. "/sources.lua"
-    local ok, body = pcall(socket.http.get, url)
-    if not ok or bad_image_body(body) then return nil end
-    local parsed = parse_sources_text(body)
-    if type(parsed) ~= "table" or type(parsed.mirror) ~= "table" then return nil end
-    return body, parsed
-end
-
 local function install_package(pkg_name, mirror, db_version, root, report)
     local function note(msg) print(msg) if report then report(msg) end end
     local pkg = mirror[pkg_name]
@@ -263,22 +253,12 @@ if arg[1] == "pull" then
     local img = eval_lua(content)
     if type(img) ~= "table" then print("docker: invalid image: " .. name) os.exit(2) end
 
-    -- Fetch the canonical sources.lua for this image's version so pkg works
-    -- immediately inside the container (including pkg update/install).
-    local sources_version = img.sources_version or img.version or "27.1"
-    local sources_body, sources = fetch_sources(sources_version)
-    if not sources then
-        if type(img.sources) == "string" then
-            sources_body = img.sources
-            sources = parse_sources_text(img.sources)
-        elseif type(img.sources) == "table" then
-            sources = img.sources
-        end
-    end
+    local sources = nil
+    if type(img.sources) == "string" then sources = parse_sources_text(img.sources) end
+    if not sources and type(img.sources) == "table" then sources = img.sources end
     if not sources then
         -- fallback to local /etc/sources
-        sources_body = io.read("/etc/sources")
-        sources = eval_lua(sources_body or "")
+        sources = eval_lua(io.read("/etc/sources") or "")
     end
     if not sources or type(sources.mirror) ~= "table" then
         print("docker: image has no sources")
@@ -293,15 +273,16 @@ if arg[1] == "pull" then
     mkdirp(root .. "lib/")
     mkdirp(root .. "tmp/")
 
-    local db_version = img.sources_version or sources.version or sources_version
+    local db_version = img.sources_version or img.version or sources.version
+    if not db_version then
+        print("docker: image has no version")
+        os.exit(2)
+    end
 
     -- default image config
     io.write(name, root .. "etc/hostname")
-    if sources_body and sources_body ~= "" then
-        io.write(sources_body, root .. "etc/sources")
-    elseif not io.read(root .. "etc/sources") then
-        local local_sources = io.read("/etc/sources")
-        if local_sources and local_sources ~= "" then io.write(local_sources, root .. "etc/sources") end
+    if type(img.sources) == "string" and img.sources ~= "" then
+        io.write(img.sources, root .. "etc/sources")
     end
     -- Persist image metadata/env so the container daemon can apply it.
     local function q(s)
