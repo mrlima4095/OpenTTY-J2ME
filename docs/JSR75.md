@@ -11,6 +11,15 @@ This guide covers what you need, how `/mnt` and chroot work, how to build a root
 on the card, and how to configure `/boot/grub.cfg` so OpenTTY boots directly
 into `/mnt/...`.
 
+### Quick start (TL;DR)
+
+1. Check `ls /mnt/` — you should see your card root (e.g. `Card/`).
+2. Create the tree and copy the seed files (section 4) into
+   `/mnt/Card/OpenTTY/`.
+3. Write `/boot/grub.cfg` with **one** entry whose `root=` is
+   `/mnt/Card/OpenTTY/` (section 5).
+4. Restart OpenTTY: with a single entry it boots straight into the card, no menu.
+
 ## 1. RMS vs JSR-75
 
 | Area | Backend | Persistence | Notes |
@@ -113,6 +122,60 @@ redirected directories.
 Check the result with `io.dirs("/mnt/Card/OpenTTY/bin/")` or
 `cd /mnt/Card/OpenTTY/ ; ls`.
 
+### Copying the entire RMS tree
+
+The snippet above only copies the essential files. To move all bundled apps,
+configs, and libraries, copy each directory recursively:
+
+```lua
+local function copy_tree(src, dst)
+    os.mkdir(dst)
+    local items = io.dirs(src)
+    for i = 1, #items do
+        local name = items[i]
+        if name ~= ".." and name ~= "." then
+            local from = src .. name
+            local to = dst .. name
+            if string.endswith(name, "/") then
+                copy_tree(from, to)
+            else
+                local status = io.copy(from, to)
+                if status ~= 0 then print("failed: " .. from .. " (" .. status .. ")") end
+            end
+        end
+    end
+end
+
+local root = "/mnt/Card/OpenTTY/"
+for _, dir in ipairs({ "bin/", "etc/", "lib/", "home/", "boot/" }) do
+    copy_tree(dir, root .. dir)
+end
+```
+
+RMS user files under `/home/` can be copied the same way with
+`copy_tree("/home/", root .. "home/")`. `io.copy` works across backends: it
+reads the source through `getInputStream()` (RMS, JAR resource, `/tmp`, or
+`/mnt`) and writes the target through `midlet.write()`.
+
+### Using `/mnt/` directly (without chroot)
+
+You can also keep the default RMS root and use the card as extra storage. All
+file APIs accept `/mnt/` paths:
+
+```lua
+os.mkdir("/mnt/Card/notes/")
+io.write("hello from JSR-75\n", "/mnt/Card/notes/hello.txt", "a")
+print(io.read("/mnt/Card/notes/hello.txt"))
+for i, name in pairs(io.dirs("/mnt/Card/notes/")) do print(name) end
+```
+
+Directories must exist before creating files: `write()` calls `create()` for a
+missing file, but does not create parent folders. `os.mkdir()` adds the trailing
+slash expected by `FileConnection` and returns `128` if the directory already
+exists. `io.dirs("/mnt/")` calls `FileSystemRegistry.listRoots()` to list the
+device's storage roots (e.g. `C:/`, `E:/`, `SDCard/`); subdirectories are listed
+with `FileConnection.list()`.
+
 ## 5. Configure the boot menu
 
 `/boot/grub.cfg` is a small GRUB-style file stored in the RMS-backed `/boot/`
@@ -158,6 +221,30 @@ menuentry "OpenTTY SD (JSR-75)" {
 From the boot menu choose **Manual Boot** and enter
 `Root = /mnt/Card/OpenTTY/`, `Init = /bin/init`.
 
+### Editing `/boot/grub.cfg` in the setup wizard
+
+On a fresh install `Setup()` runs *before* `Boot()` and opens **Config. OpenTTY**
+with a default `OpenTTY` entry (`root=/`, `init=/bin/init`). From that list:
+
+- **New** adds an entry with `Title`, `Root`, and `Init` fields.
+- **Remove** deletes the selected entry and rewrites `/boot/grub.cfg` (removing
+  all entries leaves the config empty, which boots `/` directly).
+- **Next** / **Finish** advances to credentials, device name, and mirror setup.
+
+After setup completes, rewrite the file at any time from the shell as root (see
+the `io.write` example above). **Config. OpenTTY** is shown again on a later
+boot only when `/boot/grub.cfg` is empty.
+
+Notes on the format:
+
+- `set default=N` and `set timeout=N` are ignored: no preselection, no
+  countdown, no auto-boot.
+- `read()` expands `$VAR` from `scope.ENV`, so avoid literal `$` in `grub.cfg`.
+- `root` must be an absolute path; use a trailing `/` for chroot roots
+  (e.g. `/mnt/Card/OpenTTY/`).
+- `init` is interpreted relative to `root` (`/bin/init` →
+  `/mnt/Card/OpenTTY/bin/init`).
+
 ### Desktop shim
 
 `bash pc/run.sh root=/path/to/rootfs` copies that directory into
@@ -177,6 +264,8 @@ a new storage root.
 | Edited `/boot/grub.cfg` has no effect | `/boot/` is root-writable only, and the file must be saved under `/boot/grub.cfg` (RMS), not inside the chroot. |
 | Apps installed under `/bin` do not appear after chroot | They are in RMS outside the chroot; copy them into `/mnt/Card/OpenTTY/bin/`. |
 | `ls` shows an empty `/bin/` or `/etc/` inside the chroot | `io.mount()` uses the chroot's `/etc/fstab`; copy it and list the files you put on the card. |
+| `io.write` fails on `/mnt/...` | Create parent directories with `os.mkdir` first; `write()` only creates the final file. |
+| Variables in `/boot/grub.cfg` get stripped | `read()` expands `$VAR` from `scope.ENV`; keep literal `$` out of the config. |
 | Want to go back to RMS | Add the `root=/` entry back to `/boot/grub.cfg` and select it (or leave only that single entry). |
 
 ## Code references

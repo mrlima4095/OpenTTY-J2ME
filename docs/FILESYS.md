@@ -60,6 +60,8 @@ several storage backends: **RMS RecordStores** (`/home/`, `/bin/`, `/etc/`,
 - **Backend**: JSR-75 `FileConnection` API
 - **Permissions**: device-dependent
 - Access to the real device's files and directories.
+- See [Using JSR-75 (`/mnt`)](JSR75.md) for permissions, examples, and booting
+  OpenTTY directly from a `/mnt/` chroot.
 
 ### `/bin/`, `/etc/`, `/lib/` — System directories
 

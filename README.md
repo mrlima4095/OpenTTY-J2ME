@@ -281,6 +281,7 @@ Comprehensive docs live in [`docs/`](docs/):
 
 - [Overview & usage](docs/README.md)
 - [File system](docs/FILESYS.md)
+- [JSR-75 /mnt chroot tutorial](docs/JSR75.md)
 - [User system](docs/USERS.md)
 - [Lua reference & examples](docs/lua/README.md)
 - [Desktop runner (`pc/run.sh`, `-jar`)](docs/RUNNER.md)

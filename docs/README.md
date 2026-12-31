@@ -70,7 +70,9 @@ Programs can be:
 
 ## File System
 
-See the dedicated [File System guide](FILESYS.md) for a complete reference.
+See the dedicated [File System guide](FILESYS.md) for a complete reference,
+and [Running OpenTTY from JSR-75 (`/mnt`)](JSR75.md) for a step-by-step tutorial
+on using the device filesystem as a bootable chroot.
 
 ```
 /
