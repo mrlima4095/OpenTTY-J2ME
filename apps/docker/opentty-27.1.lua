@@ -4,8 +4,8 @@ return {
     description = "OpenTTY 27.1 container image",
     env = {
         VERSION = "27.1",
-        PATCH = "RISC-V Revival",
-        RELEASE = "beta",
+        PATCH = "New Nexus",
+        RELEASE = "stable",
     },
     sources_version = "27.1",
     packages = {

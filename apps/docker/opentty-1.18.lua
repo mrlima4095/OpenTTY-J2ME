@@ -4,7 +4,7 @@ return {
     description = "OpenTTY 1.18 container image",
     env = {
         VERSION = "1.18",
-        PATCH = "Fear Fog",
+        PATCH = "Deep Dream",
         RELEASE = "stable",
     },
     sources_version = "1.18",

@@ -5,7 +5,7 @@ return {
     env = {
         VERSION = "1.19",
         PATCH = "RISC-V Revival",
-        RELEASE = "beta",
+        RELEASE = "stable",
     },
     sources_version = "1.19",
     packages = {
