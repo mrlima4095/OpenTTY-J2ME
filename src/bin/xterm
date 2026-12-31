@@ -1,6 +1,6 @@
 #!/bin/lua
 
-local xterm = graphics.new("screen", "OpenTTY " .. getAppProperty("MIDlet-Version"))
+local xterm = graphics.new("screen", "OpenTTY " .. os.getenv("VERSION"))
 local run = graphics.new("command", { label = "Run", type = "ok", priority = 1 })
 local switchCmd = graphics.new("command", { label = "Switch to...", type = "screen", priority = 2 })
 
