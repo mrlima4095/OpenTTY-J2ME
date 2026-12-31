@@ -17,3 +17,7 @@ Copyright (C) 2026 - Mr. Lima
 - Added support to change max characters in TextBox screens and change the content type, same as TextFields
 
 [ ELF ]
+
+- Added RV32F/D floating-point emulation (`float`/`double`, arithmetic, `fsqrt`, FMA, conversions, comparisons, `fclass`, `flw`/`fsw`/`fld`/`fsd`) using Java `Float`/`Double`; build float apps with `./build-elf.sh app.c -fp -stdlib` (`-march=rv32imfd`, ABI stays `ilp32`)
+- `printf`/`sprintf`/`snprintf` now format `%f`, `%e`, and `%g` with real double values (default precision 6, `nan`/`inf`, `-0.0`)
+- Guest `libc.s` library wrappers dispatch through `t0`/`t1` to preserve `a7` for 8-argument varargs; existing RV32IM binaries and the old `li a7,#LIB_*` wrapper convention remain fully supported

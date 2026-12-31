@@ -268,3 +268,4 @@
 [2026-27.1-04x98]	Setup: skip already satisfied steps while advancing through boot config, credentials, device name and mirrors
 [2026-27.1-04x99]	SetupBoot: always include versionless default OpenTTY entry; fix Credentials Back
 [2026-27.1-05x00]	Environment variables are now per scope (scope.ENV), cloned to child processes
+[2026-27.1-05x01]	RV32F/D floating-point emulation (-fp) and %f/%e/%g printf formatting in the ELF emulator
