@@ -9,7 +9,8 @@ Usage: docker <command> [options]
 
 Commands:
   pull <image>         Download image descriptor and install packages
-  connect <image>      Start xterm inside image root (/var/docker/<image>)
+  start <id|image>     Start a container without opening xterm
+  connect <image>      Start a container and open xterm inside it
   exec <id|image> <cmd> Execute a command in a running container
   ps                   List running containers
   stop <id|image>      Stop a running container
@@ -301,13 +302,43 @@ elseif arg[1] == "connect" then
         print("docker: failed to register container")
         os.exit(1)
     end
-    local started = os.request(daemon, "start", { id = id })
+    local started = os.request(daemon, "start", { id = id, xterm = true })
     request_error(started)
     if started == false or started == nil then
         print("docker: failed to start container " .. id)
         os.exit(1)
     end
     print("docker: connected to " .. name .. " (" .. id .. ")")
+
+elseif arg[1] == "start" then
+    if not arg[2] then
+        print("docker: usage: docker start <id|image>")
+        os.exit(2)
+    end
+    local target = arg[2]
+    local daemon = ensure_server()
+    local existing = os.request(daemon, "ps", {})
+    local known = false
+    if type(existing) == "table" then
+        for _, c in pairs(existing) do
+            if c.id == target or c.name == target or string.startswith(c.id, target) then known = true break end
+        end
+    end
+    if not known and not is_pulled(target) then
+        print("docker: image not pulled, running pull...")
+        os.execute("docker pull " .. target)
+        if not is_pulled(target) then
+            print("docker: " .. target .. ": image not ready")
+            os.exit(1)
+        end
+    end
+    local result = os.request(daemon, "start", { id = target, name = target, root = image_root(target) })
+    request_error(result)
+    if result == false or result == nil then
+        print("docker: failed to start container " .. target)
+        os.exit(1)
+    end
+    print("docker: started " .. target)
 
 elseif arg[1] == "images" then
     print(pad("NAME", 24) .. " " .. pad("VERSION", 10) .. " " .. pad("STATUS", 10))
@@ -316,14 +347,17 @@ elseif arg[1] == "images" then
     local list = io.dirs(PULL_DIR)
     if list then
         for _, f in pairs(list) do
-            local name = f
-            if string.endswith(name, ".lua") then name = string.sub(name, 1, #name - 4) end
-            if name ~= "" and not seen[name] then
-                local img = load_image(name)
-                local status = is_pulled(name) and "pulled" or "available"
-                local ver = img and img.version or "-"
-                print(pad(name, 24) .. " " .. pad(ver, 10) .. " " .. pad(status, 10))
-                seen[name] = true
+            if type(f) == "string" and string.endswith(f, ".lua") and not string.startswith(f, ".") then
+                local name = string.sub(f, 1, #f - 4)
+                if name ~= "" and not seen[name] then
+                    local img = load_image(name)
+                    if img then
+                        local status = is_pulled(name) and "pulled" or "available"
+                        local ver = img.version or "-"
+                        print(pad(name, 24) .. " " .. pad(ver, 10) .. " " .. pad(status, 10))
+                        seen[name] = true
+                    end
+                end
             end
         end
     end
@@ -446,26 +480,34 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
             return true
 
         elseif payload == "start" then
-            local c = get_container(args.id)
+            local data = args or {}
+            local c = get_container(data.id)
+            if not c and data.name then
+                local id = gen_id()
+                c = { id = id, name = data.name, status = "created", root = data.root or ("/var/docker/" .. data.name .. "/") }
+                db[id] = c
+                logs[id] = {}
+            end
             if not c then return "docker: container not found" end
             if c.status == "running" then return "docker: container already running" end
             c.status = "running"
 
-            -- java.run shares this Lua process/PID with conteinerd, so do not
-            -- call os.setproc("name", ...) here: it would rename conteinerd and
-            -- hide it from os.getpid("conteinerd") / docker ps.
-            local function run_container()
-                container_scope(c)
-                local ok, msg = pcall(io.popen, "/bin/xterm", "", true)
-                if not ok then
-                    table.insert(logs[c.id] or {}, "xterm error: " .. tostring(msg))
-                    c.status = "stopped"
+            if data.xterm == true then
+                -- java.run shares this Lua process/PID with conteinerd, so do not
+                -- call os.setproc("name", ...) here: it would rename conteinerd and
+                -- hide it from os.getpid("conteinerd") / docker ps.
+                local function run_container()
+                    container_scope(c)
+                    local ok, msg = pcall(io.popen, "/bin/xterm", "", true)
+                    if not ok then
+                        table.insert(logs[c.id] or {}, "xterm error: " .. tostring(msg))
+                        c.status = "stopped"
+                    end
+                    -- xterm returns after showing the UI; keep container registered
+                    -- as running until stop/kill/rm is requested.
                 end
-                -- xterm returns after showing the UI; keep container registered
-                -- as running until stop/kill/rm is requested.
+                java.run(run_container, "docker:" .. c.id)
             end
-
-            java.run(run_container, "docker:" .. c.id)
             return true
 
         elseif payload == "exec" then
