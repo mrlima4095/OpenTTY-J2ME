@@ -609,6 +609,25 @@ public class OpenTTY extends MIDlet implements CommandListener {
     // String & Environment
     public String getCommand(String text) { int spaceIndex = text.indexOf(' '); if (spaceIndex == -1) { return text; } else { return text.substring(0, spaceIndex); } }
     public String getArgument(String text) { int spaceIndex = text.indexOf(' '); if (spaceIndex == -1) { return ""; } else { return text.substring(spaceIndex + 1).trim(); } }
+    // Locate an executable by searching PATH (env var), so commands such as
+    // `cp` resolve through /bin:/usr/bin instead of a hardcoded /bin/ prefix.
+    // Commands containing '/' are used verbatim as a path.
+    public String findProgram(String cmd, Hashtable scope) {
+        if (cmd == null || cmd.length() == 0) { return null; }
+        if (cmd.indexOf('/') >= 0) { return cmd; }
+        String path = "/bin";
+        Hashtable env = scopeEnv(scope);
+        if (env != null && env.containsKey("PATH")) { path = String.valueOf(env.get("PATH")); }
+        String[] dirs = split(path, ':');
+        for (int i = 0; i < dirs.length; i++) {
+            String dir = dirs[i].trim();
+            if (dir.length() == 0) { dir = "/bin"; }
+            String candidate = dir.endsWith("/") ? dir + cmd : dir + "/" + cmd;
+            try { InputStream is = getInputStream(candidate, scope); if (is != null) { try { is.close(); } catch (Exception e) {} return candidate; } }
+            catch (Exception e) { }
+        }
+        return null;
+    }
     // |
     public String replace(String source, String target, String replacement) { if (target.length() == 0 || source.indexOf(target) < 0) { return source; } StringBuffer result = new StringBuffer(); int start = 0, end; while ((end = source.indexOf(target, start)) >= 0) { result.append(source.substring(start, end)); result.append(replacement); start = end + target.length(); } result.append(source.substring(start)); return result.toString(); }
     public String env(String text, Hashtable scope) {

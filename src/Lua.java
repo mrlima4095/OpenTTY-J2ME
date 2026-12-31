@@ -4457,7 +4457,7 @@ public class Lua {
         public Double exec(Vector callArgs) throws Exception {
             if (callArgs.isEmpty()) { return (Double) gotbad(1, "execute", "string expected, got no value"); }
             else {
-                int status = 0; InputStream in; boolean builtin = callArgs.size() > 1 ? ((Boolean) callArgs.elementAt(1)).booleanValue() : false;
+                int status = 0; InputStream in; String program; boolean builtin = callArgs.size() > 1 ? ((Boolean) callArgs.elementAt(1)).booleanValue() : false;
 
                 String command = midlet.env(toLuaString(callArgs.elementAt(0)), father);
 
@@ -4508,6 +4508,9 @@ public class Lua {
 
                 if (mainCommand.equals("") || mainCommand.equals("true") || mainCommand.startsWith("#")) { }
                 else if (aliases.containsKey(mainCommand) && !builtin) { Vector payload = new Vector(); payload.addElement(((String) aliases.get(mainCommand)) + " " + argument); return exec(payload); }
+                else if (mainCommand.indexOf('/') < 0 && !mainCommand.equals(".") && (program = midlet.findProgram(mainCommand, father)) != null && (in = open(program, father)) != null) {
+                    status = ((Integer) popen(program, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue();
+                }
                 else if ((in = open("/bin/" + mainCommand, father)) != null) { status = ((Integer) popen("/bin/" + mainCommand, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue(); }
                 else if (mainCommand.equals(".")) {
                     if (cmdArgs.length == 0) { }
