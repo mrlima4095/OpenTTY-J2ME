@@ -229,8 +229,7 @@ if arg[1] == "pull" then
     if not sources and type(img.sources) == "table" then sources = img.sources end
     if not sources then
         -- fallback to local /etc/sources
-        local ok, t = pcall(load, io.read("/etc/sources") or "")
-        if ok and type(t) == "function" then local ok2, v = pcall(t) if ok2 then sources = v end end
+        sources = eval_lua(io.read("/etc/sources") or "")
     end
     if not sources or type(sources.mirror) ~= "table" then
         print("docker: image has no sources")
@@ -246,17 +245,30 @@ if arg[1] == "pull" then
     mkdirp(root .. "tmp/")
 
     local db_version = img.sources_version or sources.version or "27.1"
+
+    -- default image config
+    io.write(name, root .. "etc/hostname")
+    if type(img.sources) == "string" and img.sources ~= "" then
+        io.write(img.sources, root .. "etc/sources")
+    elseif not io.read(root .. "etc/sources") then
+        local local_sources = io.read("/etc/sources")
+        if local_sources and local_sources ~= "" then io.write(local_sources, root .. "etc/sources") end
+    end
+    if not io.read(root .. "etc/motd") then io.write("Welcome to " .. (img.name or name) .. " " .. (img.version or ""), root .. "etc/motd") end
+
     local pkgs = img.packages or {}
+    local has_pkg = false
+    for _, pkg in ipairs(pkgs) do if pkg == "pkg" then has_pkg = true break end end
+    if not has_pkg and sources and sources.mirror and sources.mirror["pkg"] then
+        table.insert(pkgs, 1, "pkg")
+    end
+
     local ok_all = true
     for _, pkg in ipairs(pkgs) do
         if not install_package(pkg, sources.mirror, db_version, root, nil) then
             ok_all = false
         end
     end
-
-    -- basic config files
-    if not io.read(root .. "etc/hostname") then io.write(name, root .. "etc/hostname") end
-    if not io.read(root .. "etc/motd") then io.write("Welcome to " .. (img.name or name) .. " " .. (img.version or ""), root .. "etc/motd") end
 
     if ok_all then
         print(":: image " .. name .. " ready at " .. root)
@@ -285,7 +297,16 @@ elseif arg[1] == "connect" then
     local root = image_root(name)
     local result = os.request(daemon, "create", { id = id, name = name, root = root })
     request_error(result)
-    os.request(daemon, "start", { id = id })
+    if result == false or result == nil then
+        print("docker: failed to register container")
+        os.exit(1)
+    end
+    local started = os.request(daemon, "start", { id = id })
+    request_error(started)
+    if started == false or started == nil then
+        print("docker: failed to start container " .. id)
+        os.exit(1)
+    end
     print("docker: connected to " .. name .. " (" .. id .. ")")
 
 elseif arg[1] == "images" then
@@ -386,6 +407,17 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
     local db = {}
     local logs = {}
 
+    local function container_scope(c)
+        local s = os.scope()
+        s["ROOT"] = c.root
+        s["PWD"] = "/home/"
+        s["USER"] = "root"
+        s["HOSTNAME"] = c.name
+        if type(s["ALIAS"]) ~= "table" then s["ALIAS"] = {} end
+        s["_UID"] = "0"
+        return s
+    end
+
     local function get_container(id)
         if db[id] then return db[id] end
         for _, c in pairs(db) do
@@ -415,37 +447,34 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
 
         elseif payload == "start" then
             local c = get_container(args.id)
-            if not c then return false end
-            if c.status == "running" then return false end
+            if not c then return "docker: container not found" end
+            if c.status == "running" then return "docker: container already running" end
             c.status = "running"
 
+            -- java.run shares this Lua process/PID with conteinerd, so do not
+            -- call os.setproc("name", ...) here: it would rename conteinerd and
+            -- hide it from os.getpid("conteinerd") / docker ps.
             local function run_container()
-                os.setproc("name", "docker:" .. c.name)
-                os.setproc(false)
-
-                local scope = os.scope()
-                scope["ROOT"] = c.root
-                scope["PWD"] = "/home/"
-                scope["USER"] = "root"
-                scope["HOSTNAME"] = c.name
-                scope["ALIAS"] = {}
-
-                local ok, msg = pcall(io.popen, "/bin/xterm", "", true, scope)
-                c.status = "stopped"
-                c.pid = nil
+                container_scope(c)
+                local ok, msg = pcall(io.popen, "/bin/xterm", "", true)
                 if not ok then
                     table.insert(logs[c.id] or {}, "xterm error: " .. tostring(msg))
+                    c.status = "stopped"
                 end
+                -- xterm returns after showing the UI; keep container registered
+                -- as running until stop/kill/rm is requested.
             end
 
-            c.pid = os.getpid()
             java.run(run_container, "docker:" .. c.id)
             return true
 
         elseif payload == "exec" then
             local c = get_container(args.id)
             if not c or c.status ~= "running" then return nil end
-            return os.request(c.pid, "exec", args.cmd)
+            container_scope(c)
+            local ok, output = pcall(io.popen, tostring(args.cmd), "", true)
+            if not ok then return "docker: exec failed: " .. tostring(output) end
+            return tostring(output or "")
 
         elseif payload == "ps" then
             local list = {}
@@ -459,16 +488,12 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
             if not c then return false end
             if c.status ~= "running" then return false end
             c.status = "stopped"
-            if c.pid then pcall(os.request, c.pid, "exit", 0) end
-            c.pid = nil
             return true
 
         elseif payload == "kill" then
             local c = get_container(args.id)
             if not c then return false end
             c.status = "stopped"
-            if c.pid then pcall(os.kill, c.pid) end
-            c.pid = nil
             return true
 
         elseif payload == "remove" then
