@@ -446,8 +446,29 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
     local db = {}
     local logs = {}
 
+    -- Derive each container's environment from a snapshot of the daemon's base
+    -- env, so exec/connect in one container never leaks variables into another.
+    local base_env = {}
+    do
+        local cur = os.scope().ENV
+        if type(cur) == "table" then
+            for k, v in pairs(cur) do base_env[k] = v end
+        end
+    end
+
     local function container_scope(c)
         local s = os.scope()
+        local env = {}
+        for k, v in pairs(base_env) do env[k] = v end
+        env.USER = "root"
+        env.HOME = "/home"
+        env.PWD = "/home/"
+        env.HOSTNAME = c.name
+        env.CONTAINER = c.id
+        env.IMAGE = c.name
+        env.SHELL = "/bin/sh"
+        env.TERM = "vt100"
+        s["ENV"] = env
         s["ROOT"] = c.root
         s["PWD"] = "/home/"
         s["USER"] = "root"

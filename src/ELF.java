@@ -1227,8 +1227,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     private int procGetenv(int keyPtr, int buffer, int size) {
         if (keyPtr == 0 || buffer == 0 || size <= 0) { return -22; }
         String key = uiString(keyPtr);
-        Object value = scope == null ? null : scope.get(key);
-        if (value == null && midlet != null && midlet.attributes != null) { value = midlet.attributes.get(key); }
+        Hashtable env = midlet == null ? null : OpenTTY.scopeEnv(scope);
+        Object value = env == null ? null : env.get(key);
         String text = value == null ? "" : String.valueOf(value);
         libcWriteCStringN(buffer, text, size);
         return text.length();
@@ -1236,15 +1236,10 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
     private int procSetenv(int keyPtr, int valuePtr) {
         if (keyPtr == 0) { return -22; }
         String key = uiString(keyPtr);
-        if (key.length() == 0) { return -22; }
-        if (valuePtr == 0) {
-            if (scope != null) { scope.remove(key); }
-            if (midlet != null && midlet.attributes != null) { midlet.attributes.remove(key); }
-            return 0;
-        }
-        String value = uiString(valuePtr);
-        if (scope != null) { scope.put(key, value); }
-        if (midlet != null && midlet.attributes != null) { midlet.attributes.put(key, value); }
+        if (key.length() == 0 || scope == null) { return -22; }
+        Hashtable env = OpenTTY.ensureScopeEnv(scope);
+        if (valuePtr == 0) { env.remove(key); return 0; }
+        env.put(key, uiString(valuePtr));
         return 0;
     }
     private int su(int userPtr, int passPtr) {
@@ -1603,8 +1598,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
             while (i < text.length() && ((text.charAt(i) >= 'A' && text.charAt(i) <= 'Z') || (text.charAt(i) >= 'a' && text.charAt(i) <= 'z') || (text.charAt(i) >= '0' && text.charAt(i) <= '9') || text.charAt(i) == '_')) { i++; }
             if (start == i) { out.append('$'); i--; continue; }
             String key = text.substring(start, i);
-            Object value = scope == null ? null : scope.get(key);
-            if (value == null && midlet != null && midlet.attributes != null) { value = midlet.attributes.get(key); }
+            Hashtable env = midlet == null ? null : OpenTTY.scopeEnv(scope);
+            Object value = env == null ? null : env.get(key);
             if (value != null) { out.append(String.valueOf(value)); }
             i--;
         }
@@ -3035,8 +3030,17 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         sp -= 8;
 
         Vector envVars = new Vector();
-        envVars.addElement("PATH=/bin"); envVars.addElement("USER=" + midlet.getUser(id)); envVars.addElement("HOME=/home"); envVars.addElement("TERM=vt100");
-        for (Enumeration e = midlet.attributes.keys(); e.hasMoreElements();) { envVars.addElement(midlet.attributes.get(e.nextElement())); }
+        Hashtable scopeEnvTable = OpenTTY.scopeEnv(scope);
+        if (scopeEnvTable == null || !scopeEnvTable.containsKey("PATH")) { envVars.addElement("PATH=/bin"); }
+        if (scopeEnvTable == null || !scopeEnvTable.containsKey("USER")) { envVars.addElement("USER=" + midlet.getUser(id)); }
+        if (scopeEnvTable == null || !scopeEnvTable.containsKey("HOME")) { envVars.addElement("HOME=/home"); }
+        if (scopeEnvTable == null || !scopeEnvTable.containsKey("TERM")) { envVars.addElement("TERM=vt100"); }
+        if (scopeEnvTable != null) {
+            for (Enumeration e = scopeEnvTable.keys(); e.hasMoreElements();) {
+                Object key = e.nextElement(), value = scopeEnvTable.get(key);
+                if (value != null) { envVars.addElement(key + "=" + String.valueOf(value)); }
+            }
+        }
 
         Vector argsVec = new Vector();
         for (int i = 0; i < args.size(); i++) { argsVec.addElement(args.get(new Double(i))); }

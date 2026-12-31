@@ -2517,18 +2517,22 @@ public class Lua {
                 case DEBUG_GETREGISTRY: return globals;
                 // Package [os]
                 case EXEC: return exec(args); 
-                case GETENV: return args.isEmpty() ? midlet.attributes : midlet.attributes.get(toLuaString(args.elementAt(0)));
+                case GETENV: {
+                    Hashtable env = OpenTTY.scopeEnv(father);
+                    return args.isEmpty() ? env : (env == null ? null : env.get(toLuaString(args.elementAt(0))));
+                }
                 case SETENV: 
                     if (args.isEmpty()) { } 
                     else {
                         Object value = args.size() > 1 ? toLuaString(args.elementAt(1)) : null;
+                        Hashtable env = OpenTTY.ensureScopeEnv(father);
 
-                        if (value == null) { midlet.attributes.remove(toLuaString(args.elementAt(0))); }
-                        else { midlet.attributes.put(toLuaString(args.elementAt(0)), value); }
+                        if (value == null) { env.remove(toLuaString(args.elementAt(0))); }
+                        else { env.put(toLuaString(args.elementAt(0)), value); }
                         break;
                     }
                 case CLOCK: return luaNumber(System.currentTimeMillis() - uptime);
-                case SETLOC: if (args.isEmpty()) { break; } else { midlet.attributes.put("LOCALE", toLuaString(args.elementAt(0))); break; }
+                case SETLOC: if (args.isEmpty()) { break; } else { OpenTTY.ensureScopeEnv(father).put("LOCALE", toLuaString(args.elementAt(0))); break; }
                 case EXIT: exit(args); break;
                 case DATE: {
                     String format = args.isEmpty() || args.elementAt(0) == null ? null : toLuaString(args.elementAt(0));
@@ -2631,7 +2635,13 @@ public class Lua {
                     if (args.isEmpty()) { return father; }
                     else {
                         if (args.elementAt(0) instanceof Hashtable) { 
-                            father = (Hashtable) args.elementAt(0);
+                            Hashtable next = (Hashtable) args.elementAt(0);
+                            if (!next.containsKey("ENV")) {
+                                Hashtable env = OpenTTY.scopeEnv(father), copy = new Hashtable();
+                                if (env != null) { for (Enumeration ek = env.keys(); ek.hasMoreElements();) { Object key = ek.nextElement(); copy.put(key, env.get(key)); } }
+                                next.put("ENV", copy);
+                            }
+                            father = next;
 
                             if (father.containsKey("USER")) {
                                 String user = (String) father.get("USER");
@@ -3712,7 +3722,7 @@ public class Lua {
                 case GETCMD: return args.isEmpty() ? null : midlet.getCommand(toLuaString(args.elementAt(0)));
                 case GETARGS: return args.isEmpty() ? null : midlet.getArgument(toLuaString(args.elementAt(0)));
                 case GETPATTERN: return args.isEmpty() ? null : midlet.getpattern(toLuaString(args.elementAt(0)));
-                case ENV: return args.isEmpty() ? null : midlet.env(toLuaString(args.elementAt(0)));
+                case ENV: return args.isEmpty() ? null : midlet.env(toLuaString(args.elementAt(0)), father);
                 case STARTSWITH: return args.size() < 2 ? (Boolean) gotbad(1, "startswith", "string expected") : new Boolean(toLuaString(args.elementAt(0)).startsWith(toLuaString(args.elementAt(1))));
                 case ENDSWITH: return args.size() < 2 ? (Boolean) gotbad(1, "endswith", "string expected") : new Boolean(toLuaString(args.elementAt(0)).endsWith(toLuaString(args.elementAt(1))));
                 // Package [audio]
@@ -4449,7 +4459,7 @@ public class Lua {
             else {
                 int status = 0; InputStream in; boolean builtin = callArgs.size() > 1 ? ((Boolean) callArgs.elementAt(1)).booleanValue() : false;
 
-                String command = midlet.env(toLuaString(callArgs.elementAt(0)));
+                String command = midlet.env(toLuaString(callArgs.elementAt(0)), father);
 
                 Vector chain = splitAmpersands(command);
                 if (chain.size() > 1) {
@@ -4640,20 +4650,24 @@ public class Lua {
                 }
                 else if (mainCommand.equals("clear")) { if (stdout instanceof StringItem) { ((StringItem) stdout).setText(""); } else if (stdout instanceof StringBuffer) { ((StringBuffer) stdout).setLength(0); } }
                 else if (mainCommand.equals("env") || mainCommand.equals("export") || mainCommand.equals("set")) {
+                    Hashtable env = OpenTTY.scopeEnv(father);
                     if (cmdArgs.length == 0) {
-                        for (Enumeration keys = midlet.attributes.keys(); keys.hasMoreElements();) {
-                            String key = (String) keys.nextElement(), value = (String) midlet.attributes.get(key);
-                            midlet.print(key + "=" + value, output, id, father);
+                        if (env != null) {
+                            for (Enumeration keys = env.keys(); keys.hasMoreElements();) {
+                                String key = (String) keys.nextElement();
+                                midlet.print(key + "=" + String.valueOf(env.get(key)), output, id, father);
+                            }
                         }
                     } else {
                         for (int i = 0; i < cmdArgs.length; i++) {
                             int j = cmdArgs[i].indexOf("="); 
                             if (j != -1) {
                                 String key = cmdArgs[i].substring(0, j), value = midlet.getpattern(cmdArgs[i].substring(j + 1));
-                                midlet.attributes.put(key, value);
+                                env = OpenTTY.ensureScopeEnv(father);
+                                env.put(key, value);
                             } else {
-                                if (midlet.attributes.containsKey(cmdArgs[i])) {
-                                    midlet.print(cmdArgs[i] + "=" + ((String) midlet.attributes.get(cmdArgs[i])), output, id, father);
+                                if (env != null && env.containsKey(cmdArgs[i])) {
+                                    midlet.print(cmdArgs[i] + "=" + String.valueOf(env.get(cmdArgs[i])), output, id, father);
                                 } else {
                                     midlet.print(mainCommand + ": " + cmdArgs[i] + ": not found", output, id, father); status = 127;
                                 }
@@ -4664,9 +4678,10 @@ public class Lua {
                 else if (mainCommand.equals("unset")) {
                     if (cmdArgs.length == 0) { }
                     else {
+                        Hashtable env = OpenTTY.scopeEnv(father);
                         for (int i = 0; i < cmdArgs.length; i++) {
-                            if (midlet.attributes.containsKey(cmdArgs[i])) {
-                                midlet.attributes.remove(cmdArgs[i]);
+                            if (env != null && env.containsKey(cmdArgs[i])) {
+                                env.remove(cmdArgs[i]);
                             }
                             else {
                                 midlet.print("unset: " + cmdArgs[i] + ": not found", output, id, father);

@@ -27,7 +27,7 @@ public class TestCalNow {
     }
     static StringBuilder OUT = new StringBuilder();
     static class FakeTTY extends OpenTTY {
-        FakeTTY(){ attributes=new Hashtable(); }
+        FakeTTY(){ }
         public void print(String m, Object s, int i, Hashtable sc, boolean nl){ OUT.append(m); if(nl)OUT.append('\n'); }
         public void print(String m, Object s, int i, Hashtable sc){ OUT.append(m).append('\n'); }
         public void print(String m, Object s){ OUT.append(m).append('\n'); }

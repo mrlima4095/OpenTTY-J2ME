@@ -20,7 +20,8 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public Runtime runtime = Runtime.getRuntime();
     public Object shell = null;
     // |
-    public Hashtable attributes = new Hashtable(), fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable();
+    public Hashtable fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable();
+    { globals.put("ENV", new Hashtable()); }
     // |
     public String username = loadRMS("OpenRMS", 1), build = "2026-27.1-04x99", chroot = "";
     public static String passwd() { return loadRMS("OpenRMS", 2); }
@@ -542,9 +543,28 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public int getUserID(String user) { return user.equals("root") ? 0 : user.equals(username) ? 1000 : userID.containsKey(user) ? ((Integer) userID.get(user)).intValue() : -1; }
     public boolean isRootCaller(Hashtable scope) { return getCallerUid(scope) == 0; }
     public String getUser(int uid) { if (uid == 0) { return "root"; } else if (uid == 1000) { return username; } for (Enumeration keys = sys.keys(); keys.hasMoreElements();) { String user = (String) keys.nextElement(); Integer id = (Integer) userID.get(user); if (id.intValue() == uid) { return user; } } return null; }
+    public static Hashtable scopeEnv(Hashtable scope) {
+        Object env = scope == null ? null : scope.get("ENV");
+        return env instanceof Hashtable ? (Hashtable) env : null;
+    }
+    public static Hashtable ensureScopeEnv(Hashtable scope) {
+        if (scope == null) { return new Hashtable(); }
+        Object env = scope.get("ENV");
+        if (!(env instanceof Hashtable)) { env = new Hashtable(); scope.put("ENV", env); }
+        return (Hashtable) env;
+    }
     public static Hashtable cloneScope(Hashtable src) {
         Hashtable dst = new Hashtable();
-        for (Enumeration e = src.keys(); e.hasMoreElements();) { Object k = e.nextElement(); dst.put(k, src.get(k)); }
+        for (Enumeration e = src.keys(); e.hasMoreElements();) {
+            Object k = e.nextElement();
+            Object v = src.get(k);
+            if (k.equals("ENV") && v instanceof Hashtable) {
+                Hashtable env = new Hashtable(), srcEnv = (Hashtable) v;
+                for (Enumeration ek = srcEnv.keys(); ek.hasMoreElements();) { Object key = ek.nextElement(); env.put(key, srcEnv.get(key)); }
+                dst.put(k, env);
+            } else { dst.put(k, v); }
+        }
+        if (!dst.containsKey("ENV")) { dst.put("ENV", new Hashtable()); }
         return dst;
     }
 
@@ -591,9 +611,31 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public String getArgument(String text) { int spaceIndex = text.indexOf(' '); if (spaceIndex == -1) { return ""; } else { return text.substring(spaceIndex + 1).trim(); } }
     // |
     public String replace(String source, String target, String replacement) { if (target.length() == 0 || source.indexOf(target) < 0) { return source; } StringBuffer result = new StringBuffer(); int start = 0, end; while ((end = source.indexOf(target, start)) >= 0) { result.append(source.substring(start, end)); result.append(replacement); start = end + target.length(); } result.append(source.substring(start)); return result.toString(); }
-    public String env(String text, Hashtable scope) { if (scope != null) { text = replace(text, "$PATH", (String) scope.get("PWD")); for (Enumeration keys = scope.keys(); keys.hasMoreElements();) { String key = (String) keys.nextElement(); text = replace(text, "$" + key, (String) scope.get(key)); } } return env(text); }
-    public String env(String text) { text = replace(text, "$USER", username); for (Enumeration keys = attributes.keys(); keys.hasMoreElements();) { String key = (String) keys.nextElement(); text = replace(text, "$" + key, (String) attributes.get(key)); } text = replace(text, "$.", "$"); return escape(text); }
-    public String envVars(String text) { text = replace(text, "$USER", username); for (Enumeration keys = attributes.keys(); keys.hasMoreElements();) { String key = (String) keys.nextElement(); text = replace(text, "$" + key, (String) attributes.get(key)); } return replace(text, "$.", "$"); }
+    public String env(String text, Hashtable scope) {
+        if (scope != null && scope.get("PWD") instanceof String) { text = replace(text, "$PATH", (String) scope.get("PWD")); }
+        return escape(envVars(text, scope != null ? scope : globals));
+    }
+    public String env(String text) { return env(text, globals); }
+    public String envVars(String text, Hashtable scope) {
+        Hashtable env = scopeEnv(scope);
+        if ((env == null || !env.containsKey("USER")) && (scope == null || !scope.containsKey("USER"))) { text = replace(text, "$USER", username); }
+        if (env != null) {
+            for (Enumeration keys = env.keys(); keys.hasMoreElements();) {
+                Object keyObj = keys.nextElement();
+                Object value = env.get(keyObj);
+                if (keyObj instanceof String && value != null) { text = replace(text, "$" + keyObj, String.valueOf(value)); }
+            }
+        }
+        if (scope != null) {
+            for (Enumeration keys = scope.keys(); keys.hasMoreElements();) {
+                Object keyObj = keys.nextElement();
+                Object value = scope.get(keyObj);
+                if (keyObj instanceof String && !keyObj.equals("ENV") && value instanceof String) { text = replace(text, "$" + keyObj, (String) value); }
+            }
+        }
+        return replace(text, "$.", "$");
+    }
+    public String envVars(String text) { return envVars(text, globals); }
     public String escape(String text) { if (text.indexOf('\\') < 0 && text.indexOf('.') < 0) { return text; } text = replace(text, "\\n", "\n"); text = replace(text, "\\r", "\r"); text = replace(text, "\\t", "\t"); text = replace(text, "\\b", "\b"); text = replace(text, "\\\\", "\\"); text = replace(text, "\\.", "\\"); return text; }
     public String getCatch(Throwable e) { String message = e.getMessage(); return message == null || message.length() == 0 || message.equals("null") ? e.getClass().getName() : e.getClass().getName() + ": " + message; }
     // |
@@ -794,7 +836,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             reader.close();
             is.close();
             
-            return filename.startsWith("/home/") ? sb.toString() : envVars(sb.toString());
+            return filename.startsWith("/home/") ? sb.toString() : envVars(sb.toString(), scope);
         } catch (Exception e) { return ""; }
     }
     public String read(InputStream in, int chunkSize, boolean consume) {

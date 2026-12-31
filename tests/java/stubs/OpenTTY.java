@@ -1,3 +1,4 @@
+import java.util.Enumeration;
 import java.util.Hashtable;
 import java.util.Vector;
 import javax.microedition.lcdui.Display;
@@ -10,17 +11,41 @@ public class OpenTTY {
     public boolean debug = false;
     public int lastID = 1000;
     public Display display = new Display();
-    public Hashtable attributes = new Hashtable(), fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), graphics = new Hashtable(), globals = new Hashtable();
+    public Hashtable fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), graphics = new Hashtable(), globals = new Hashtable();
+    { globals.put("ENV", new Hashtable()); }
     public Object shell;
 
-    public Hashtable cloneScope(Hashtable scope) { return scope; }
+    public static Hashtable scopeEnv(Hashtable scope) {
+        Object env = scope == null ? null : scope.get("ENV");
+        return env instanceof Hashtable ? (Hashtable) env : null;
+    }
+    public static Hashtable ensureScopeEnv(Hashtable scope) {
+        if (scope == null) { return new Hashtable(); }
+        Object env = scope.get("ENV");
+        if (!(env instanceof Hashtable)) { env = new Hashtable(); scope.put("ENV", env); }
+        return (Hashtable) env;
+    }
+    public Hashtable cloneScope(Hashtable src) {
+        Hashtable dst = new Hashtable();
+        for (Enumeration e = src.keys(); e.hasMoreElements();) {
+            Object k = e.nextElement(), v = src.get(k);
+            if (k.equals("ENV") && v instanceof Hashtable) {
+                Hashtable env = new Hashtable(), srcEnv = (Hashtable) v;
+                for (Enumeration ek = srcEnv.keys(); ek.hasMoreElements();) { Object key = ek.nextElement(); env.put(key, srcEnv.get(key)); }
+                dst.put(k, env);
+            } else { dst.put(k, v); }
+        }
+        if (!dst.containsKey("ENV")) { dst.put("ENV", new Hashtable()); }
+        return dst;
+    }
     public String genpid() { return "999"; }
     public String getUser(int uid) { return "root"; }
     public int getCallerUid(Hashtable scope) { return 0; }
     public String hostName() { return "localhost"; }
     public String hostName(Hashtable scope) { return "localhost"; }
     public String getAppProperty(String key) {
-        Object value = key == null ? null : attributes.get(key);
+        Hashtable env = scopeEnv(globals);
+        Object value = key == null ? null : (env == null ? null : env.get(key));
         return value != null ? value.toString() : (key == null ? null : System.getProperty(key, null));
     }
     public void print(String message, Object stdout, int id, Hashtable scope, boolean newLine) { }

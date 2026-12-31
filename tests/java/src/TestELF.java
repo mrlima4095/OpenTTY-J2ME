@@ -82,7 +82,7 @@ public class TestELF {
     }
 
     static class FakeTTY extends OpenTTY {
-        FakeTTY() { attributes = new Hashtable(); }
+        FakeTTY() { }
         public void print(String m, Object stdout, int id, Hashtable scope, boolean nl) {
             TestELF.OUT.append(m);
             if (nl) { TestELF.OUT.append('\n'); }
