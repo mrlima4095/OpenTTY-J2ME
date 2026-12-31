@@ -369,7 +369,12 @@ elseif arg[1] == "exec" then
         os.exit(2)
     end
     local daemon = ensure_server()
-    local cmd = table.concat(arg, " ", 3)
+    -- arg[0] is the program name, so arg is not an array-like table here.
+    local cmd = ""
+    for i = 3, #arg do
+        if i > 3 then cmd = cmd .. " " end
+        cmd = cmd .. tostring(arg[i])
+    end
     local result = os.request(daemon, "exec", { id = arg[2], cmd = cmd })
     if result == nil or result == false then
         print("docker: " .. arg[2] .. ": container not found or not running")
@@ -514,9 +519,12 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
             local c = get_container(args.id)
             if not c or c.status ~= "running" then return nil end
             container_scope(c)
-            local ok, output = pcall(io.popen, tostring(args.cmd), "", true)
-            if not ok then return "docker: exec failed: " .. tostring(output) end
-            return tostring(output or "")
+            local outfile = "/tmp/docker-exec-" .. c.id .. ".out"
+            local ok, err = pcall(os.execute, tostring(args.cmd) .. " > " .. outfile)
+            local output = io.read(outfile) or ""
+            pcall(os.remove, outfile)
+            if not ok then return "docker: exec failed: " .. tostring(err) end
+            return output
 
         elseif payload == "ps" then
             local list = {}
