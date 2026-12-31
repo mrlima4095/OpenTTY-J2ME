@@ -74,6 +74,13 @@ local function read_local(name)
     return nil, nil
 end
 
+local function valid_image_content(content)
+    local ok, img = pcall(load, content)
+    if not ok or type(img) ~= "function" then return false end
+    local ok2, val = pcall(img)
+    return ok2 and type(val) == "table"
+end
+
 local function load_image(name)
     local content, path = read_local(name)
     if not content then return nil, nil, "image not found" end
@@ -89,16 +96,40 @@ local function save_image(name, content)
     io.write(content, PULL_DIR .. name .. ".lua")
 end
 
+local function bad_image_body(body)
+    if not body or body == "" then return true end
+    if string.find(body, "File '") == 1 then return true end
+    if string.find(body, "Invalid API") == 1 then return true end
+    local head = string.lower(string.sub(body, 1, 200))
+    if string.find(head, "<html") or string.find(head, "<!doctype") then return true end
+    if string.find(head, "404 not found") then return true end
+    if string.find(head, "not found") and #body < 256 then return true end
+    return false
+end
+
 local function fetch_image(name)
     local content, path = read_local(name)
-    if content then return content, path, nil end
-    local url = server .. "/apps/docker/" .. name .. ".lua"
-    local ok, body = pcall(socket.http.get, url)
-    if not ok or not body or body == "" or string.find(body, "File '") == 1 or string.find(body, "Invalid API") == 1 then
-        return nil, nil, "image not found: " .. name
+    if content then
+        if valid_image_content(content) then return content, path, nil end
+        -- stale/bad cached copy (e.g. old 404 page saved as image)
+        if path and string.startswith(path, PULL_DIR) then pcall(os.remove, path) end
+        content, path = nil, nil
     end
-    save_image(name, body)
-    return body, PULL_DIR .. name .. ".lua", nil
+
+    local names = { name }
+    if not string.startswith(name, "opentty-") then table.insert(names, "opentty-" .. name) end
+
+    for i = 1, #names do
+        local n = names[i]
+        local url = server .. "/apps/docker/" .. n .. ".lua"
+        local ok, body = pcall(socket.http.get, url)
+        if ok and not bad_image_body(body) and valid_image_content(body) then
+            save_image(name, body)
+            return body, PULL_DIR .. name .. ".lua", nil
+        end
+    end
+
+    return nil, nil, "image not found: " .. name .. " (mirror " .. server .. "/apps/docker/)"
 end
 
 local function parse_sources_text(text)
@@ -188,14 +219,10 @@ if arg[1] == "pull" then
     print(":: pulling " .. name)
     local content, path, err = fetch_image(name)
     if not content then print("docker: " .. tostring(err)) os.exit(1) end
-    local img = select(1, load_image(name))
-    if not img then
-        -- load from fetched content
-        local ok, fn = pcall(load, content)
-        if ok and type(fn) == "function" then ok, fn = pcall(fn) end
-        if not ok or type(fn) ~= "table" then print("docker: invalid image") os.exit(2) end
-        img = fn
-    end
+    local ok, fn = pcall(load, content)
+    if not ok or type(fn) ~= "function" then print("docker: invalid image: " .. name) os.exit(2) end
+    local ok2, img = pcall(fn)
+    if not ok2 or type(img) ~= "table" then print("docker: invalid image: " .. name) os.exit(2) end
 
     local sources = nil
     if type(img.sources) == "string" then sources = parse_sources_text(img.sources) end
