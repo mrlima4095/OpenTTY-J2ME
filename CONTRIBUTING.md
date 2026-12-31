@@ -41,7 +41,7 @@ detail as possible:
 ```markdown
 ## Bug Report
 
-**OpenTTY Version:** 2026-1.18.1
+**OpenTTY Version:** 2026-27.1
 **Environment:** Nokia S40, J2ME Loader 1.7.2
 
 **Description:**
@@ -65,9 +65,10 @@ you'd approach implementing it. Larger ideas can also be added to the
 
 ### Development Setup
 
-OpenTTY has **no working CI or desktop build** in-repo; the real build happens
-**on-device** with a J2ME SDK (see [docs/BUILD.md](docs/BUILD.md)). When working
-on the source:
+OpenTTY builds on a host with **JDK 8** via `./build.sh --local` (CLDC
+bootclasspath from `sdkcli.jar`, ProGuard `-microedition` preverify); the
+desktop shim `pc/run.sh` runs `src/` on JDK 17+ for fast iteration. See
+[docs/BUILD.md](docs/BUILD.md). When working on the source:
 
 - The canonical runtime lives in `src/` (`Lua.java`, `OpenTTY.java`, `ELF.java`,
   `LuaCanvas.java`).
@@ -77,7 +78,7 @@ on the source:
 ## Source Layout
 
 - `src/` — canonical MIDlet source (Java runtime + built-in `/bin` Lua commands)
-- `apps/<major>/` — on-device app-store catalog, versioned by major release (e.g. `apps/1.18/`)
+- `apps/<major>/` — on-device app-store catalog, versioned by major release (e.g. `apps/27.1/`)
 - `res/` — embedded resources (Lua modules, bundled apps, pages)
 - `dist/archive/<ver>` — per-version filesystem snapshots of the app store
 - `docker/` — web services deployment (PHP + Python proxies)

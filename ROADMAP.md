@@ -57,7 +57,7 @@ know what to tackle first.
 
 ## Next steps (suggested order)
 
-1. **Zip API** (1.19.1) — unblocks installing `.zip` packages through `yang`/`pkg`.
+1. **Zip API** (27.1) — unblocks installing `.zip` packages through `yang`/`pkg`.
 2. **`mv` / `ln` / `basename` / `dirname` family** — same base, unblocks scripts.
 3. **`test` + `which`** — enables real `if` in the shell.
 4. **`tee` / `cut` / `tr`** — makes pipelines usable.

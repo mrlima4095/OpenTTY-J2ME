@@ -38,7 +38,7 @@ environment, featuring:
 - a **graphics API** for building user interfaces (Alert, Form, List, TextBox)
 - **network APIs** (HTTP, TCP sockets)
 - **process management** with PIDs and permissions
-- a **RISC-V RV32IM ELF emulator** for native C and assembly apps
+- a **RISC-V RV32IM(FD) ELF emulator** for native C and assembly apps
 
 ---
 

@@ -1,44 +1,45 @@
 #!/bin/sh
-# J2ME release build test: runs the device SDK build (sdkcli.jar) and verifies
-# the produced jar/jad are 1.19 and carry the full RISC-V emulator.
+# JDK 8 release build test: runs build.sh --local (CLDC stubs from sdkcli.jar,
+# ProGuard -microedition preverify) and verifies the produced jar/jad are 27.1
+# and carry the full RISC-V emulator.
 #
-# Requires a JDK on PATH. This is slow (the SDK compile takes ~2-3 min) and is
-# therefore NOT part of the default test run.
+# Requires JDK 8, sdkcli.jar and ProGuard. This is slow and is therefore NOT
+# part of the default test run.
 
 set -e
 ROOT="$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)"
 cd "$ROOT"
 
-command -v java >/dev/null 2>&1 || { echo "run_j2me_build: no JDK on PATH" >&2; exit 2; }
 [ -f sdkcli.jar ] || { echo "run_j2me_build: sdkcli.jar missing" >&2; exit 2; }
 
-rm -rf "$ROOT/build/compiled" "$ROOT/build/preverified"
-echo "== sdkcli build =="
-java -jar "$ROOT/sdkcli.jar" "$ROOT/" OpenTTY.jar OpenTTY.jad
+echo "== build.sh --local (JDK 8) =="
+./build.sh --local
 
+JAR="$ROOT/build/jdk8/OpenTTY.jar"
+JAD="$ROOT/build/jdk8/OpenTTY.jad"
 fails=0
 
 # Version gate.
-grep -q 'MIDlet-Version: 1.19' dist/OpenTTY.jad || { echo "FAIL: JAD MIDlet-Version != 1.19"; fails=1; }
+grep -q 'MIDlet-Version: 27.1' "$JAD" || { echo "FAIL: JAD MIDlet-Version != 27.1"; fails=1; }
 
 # The Nokia-MIDlet-Background-Event attribute must not leak into the release
 # manifest (it was removed from nbproject/project.properties in 1.18.2).
-if grep -q 'Nokia-MIDlet-Background-Event' dist/OpenTTY.jad; then
+if grep -q 'Nokia-MIDlet-Background-Event' "$JAD"; then
     echo "FAIL: Nokia-MIDlet-Background-Event present in JAD"; fails=1
 else
     echo "PASS: no Nokia-MIDlet-Background-Event in JAD"
 fi
 
 # Full emulator (not the lite stub): ELF class present.
-if unzip -l dist/OpenTTY.jar | grep -q 'ELF.class'; then
+if unzip -l "$JAR" | grep -q 'ELF.class'; then
     echo "PASS: ELF.class (full emulator) in jar"
 else
     echo "FAIL: ELF.class missing from jar"; fails=1
 fi
 
 # Seed files that must ship (ramdisk, boot loader, lua core).
-for resource in boot/grub.cfg boot/initrd.img boot/vmlinuz bin/init etc/sources lib/libcore.so; do
-    if unzip -l dist/OpenTTY.jar | grep -q "$resource"; then
+for resource in boot/config boot/initrd.img boot/vmlinuz bin/init etc/sources lib/libcore.so; do
+    if unzip -l "$JAR" | grep -q "$resource"; then
         echo "PASS: $resource in jar"
     else
         echo "FAIL: $resource missing from jar"; fails=1
@@ -46,10 +47,10 @@ for resource in boot/grub.cfg boot/initrd.img boot/vmlinuz bin/init etc/sources 
 done
 
 # /etc/sources seeded for the released appstore version.
-if unzip -p dist/OpenTTY.jar etc/sources | grep -q 'version = "1.19"'; then
-    echo "PASS: etc/sources seeds appstore 1.19"
+if unzip -p "$JAR" etc/sources | grep -q 'version = "27.1"'; then
+    echo "PASS: etc/sources seeds appstore 27.1"
 else
-    echo "FAIL: etc/sources is not 1.19"; fails=1
+    echo "FAIL: etc/sources is not 27.1"; fails=1
 fi
 
 echo "run_j2me_build: $([ "$fails" -eq 0 ] && echo ALL CHECKS PASSED || echo FAILED)"

@@ -46,7 +46,7 @@ legacy handsets into a portable scripting platform.
 
 ### RISC-V ELF Emulator
 
-- RV32IM ELF executable loading (`ET_EXEC`, `EM_RISCV` 243, 32-bit LE)
+- RV32IM(FD) ELF executable loading (`ET_EXEC`, `EM_RISCV` 243, 32-bit LE)
 - Linux EABI syscall emulation on a 1 MB virtual memory with segment management
 - RV32I core + M extension (mul/div/rem), optional RV32F/D float (`-fp`; `float`/`double`, FMA, conversions, `%f/%e/%g`), guest C runtime in `res/lib/`
 - Dynamic loading of `-shared` libraries (`.so`): `DT_NEEDED`, `.rela.plt`/`.rela.dyn` (RELA), `R_RISCV_JUMP_SLOT`/`R_RISCV_COPY`/`R_RISCV_RELATIVE`
@@ -179,7 +179,7 @@ graphics.display(form)
 
 ### Features
 
-- RV32IM ELF executable loading (`ET_EXEC`, `EM_RISCV`, entry ≤ 1 MB)
+- RV32IM(FD) ELF executable loading (`ET_EXEC`, `EM_RISCV`, entry ≤ 1 MB)
 - RV32I instruction emulation plus M extension (`mul`/`mulh`/`div`/`rem`) and optional RV32F/D (`fadd.s/d`, `fsqrt`, FMA, conversions, `flw`/`fsw`/`fld`/`fsd`)
 - Linux EABI syscalls + library syscalls (`LIB_BASE` 1000: string/memory/printf/sprintf/malloc/RISC-V runtime helpers)
 - LCDUI guest ABI (`res/lib/lcdui.h`): `Form`, `List`, `TextBox`, `Alert`, fields, text items and commands with queued events. See [`docs/ELF/LCDUI.md`](docs/ELF/LCDUI.md) for the C API and examples.
@@ -237,10 +237,12 @@ Detailed instructions are in [docs/BUILD.md](docs/BUILD.md).
 
 Quick overview:
 
-- Build on-device using the J2ME SDK (`http://opentty.fun/dl/SDK.jar`)
-- Compiles to `OpenTTY.jar` + `OpenTTY.jad`
+- Host build with `./build.sh --local` on **JDK 8** (CLDC API stubs from
+  `sdkcli.jar`, ProGuard `-microedition` preverify); an on-device build with
+  the J2ME SDK (`http://opentty.fun/dl/SDK.jar`) is also available
+- Produces `OpenTTY.jar` + `OpenTTY.jad` (and `--lite` variants)
 - Install directly on Java ME (MIDP-2.0 / CLDC-1.0) devices
-- Version: **1.19**
+- Version: **27.1** (build `2026-27.1-05x01`)
 
 ### Desktop development
 
@@ -270,7 +272,7 @@ window width with no left margin, and destroying the MIDlet (Exit/`exit`)
 closes the window instead of leaving a zombie JVM.
 
 `pc/build-jar.sh` packs the same build into a standalone desktop JAR
-(`dist/OpenTTY-desktop-1.19.jar`, `java -jar …`). See
+(`dist/OpenTTY-desktop-27.1.jar`, `java -jar …`). See
 [docs/RUNNER.md](docs/RUNNER.md) for the full runner reference.
 
 ---

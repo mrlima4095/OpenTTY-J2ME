@@ -639,7 +639,7 @@ and arguments through the emulator formatter. The compiler accepts `//` and
 
 ## Packaging
 
-For the current `1.19` store:
+For the current `27.1` store:
 
 1. Keep source in `res/apps/src/<name>.c`.
 2. Build to `res/apps/dist/<name>`.

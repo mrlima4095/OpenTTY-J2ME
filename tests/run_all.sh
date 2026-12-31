@@ -1,5 +1,5 @@
 #!/bin/sh
-# OpenTTY 1.19 test suite - run everything and summarize.
+# OpenTTY 27.1 test suite - run everything and summarize.
 #
 # Suite                     What it guards
 # ------------------------- ----------------------------------------------
@@ -13,7 +13,7 @@
 #                           kernel, httpd) load and keep the native functions
 #
 # Slow/optional stages (not part of the default run):
-#   build/run_j2me_build.sh real device build via sdkcli.jar (~3 min)
+#   build/run_j2me_build.sh host JDK 8 release build via build.sh --local
 #   :- ./run_all.sh --build
 #
 # Exit code 0 when every selected stage passes.
@@ -53,7 +53,7 @@ stage "4. ELF emulator (JVM)"  ./java/run_java.sh
 stage "5. Lua runtime"         ./lua/run_lua.sh
 stage "6. Rock payloads"       ./lua/run_modules.sh
 if [ "$DO_BUILD" -eq 1 ]; then
-    stage "7. J2ME device build" ./build/run_j2me_build.sh
+    stage "7. JDK 8 release build" ./build/run_j2me_build.sh
 fi
 
 echo

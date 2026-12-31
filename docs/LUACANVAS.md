@@ -519,7 +519,7 @@ graphics.canvas.colors   -- black white red green blue yellow cyan magenta
 
 ## Apps built with it
 
-The 1.19 app store ships seven `graphics.canvas` apps (see `apps/1.19/sources.lua`):
+The 27.1 app store ships seven `graphics.canvas` apps (see `apps/1.19/sources.lua`):
 
 | App | Path | What it shows |
 | --- | --- | --- |
