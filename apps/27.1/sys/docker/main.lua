@@ -74,20 +74,26 @@ local function read_local(name)
     return nil, nil
 end
 
+local function eval_lua(content)
+    local ok, res = pcall(load, content)
+    if not ok then return nil end
+    if type(res) == "table" then return res end
+    if type(res) == "function" then
+        local ok2, val = pcall(res)
+        if ok2 and type(val) == "table" then return val end
+    end
+    return nil
+end
+
 local function valid_image_content(content)
-    local ok, img = pcall(load, content)
-    if not ok or type(img) ~= "function" then return false end
-    local ok2, val = pcall(img)
-    return ok2 and type(val) == "table"
+    return eval_lua(content) ~= nil
 end
 
 local function load_image(name)
     local content, path = read_local(name)
     if not content then return nil, nil, "image not found" end
-    local ok, img = pcall(load, content)
-    if not ok or type(img) ~= "function" then return nil, nil, "invalid image format" end
-    local ok2, val = pcall(img)
-    if not ok2 or type(val) ~= "table" then return nil, nil, "failed to load image" end
+    local val = eval_lua(content)
+    if type(val) ~= "table" then return nil, nil, "invalid image format" end
     return val, path, nil
 end
 
@@ -133,11 +139,7 @@ local function fetch_image(name)
 end
 
 local function parse_sources_text(text)
-    local ok, t = pcall(load, text)
-    if not ok or type(t) ~= "function" then return nil end
-    local ok2, val = pcall(t)
-    if not ok2 or type(val) ~= "table" then return nil end
-    return val
+    return eval_lua(text)
 end
 
 local function install_package(pkg_name, mirror, db_version, root, report)
@@ -219,10 +221,8 @@ if arg[1] == "pull" then
     print(":: pulling " .. name)
     local content, path, err = fetch_image(name)
     if not content then print("docker: " .. tostring(err)) os.exit(1) end
-    local ok, fn = pcall(load, content)
-    if not ok or type(fn) ~= "function" then print("docker: invalid image: " .. name) os.exit(2) end
-    local ok2, img = pcall(fn)
-    if not ok2 or type(img) ~= "table" then print("docker: invalid image: " .. name) os.exit(2) end
+    local img = eval_lua(content)
+    if type(img) ~= "table" then print("docker: invalid image: " .. name) os.exit(2) end
 
     local sources = nil
     if type(img.sources) == "string" then sources = parse_sources_text(img.sources) end
