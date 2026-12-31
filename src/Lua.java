@@ -4511,7 +4511,6 @@ public class Lua {
                 else if (mainCommand.indexOf('/') < 0 && !mainCommand.equals(".") && (program = midlet.findProgram(mainCommand, father)) != null && (in = open(program, father)) != null) {
                     status = ((Integer) popen(program, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue();
                 }
-                else if ((in = open("/bin/" + mainCommand, father)) != null) { status = ((Integer) popen("/bin/" + mainCommand, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue(); }
                 else if (mainCommand.equals(".")) {
                     if (cmdArgs.length == 0) { }
                     else if ((in = open(midlet.joinpath(cmdArgs[0], father), father)) != null) {
