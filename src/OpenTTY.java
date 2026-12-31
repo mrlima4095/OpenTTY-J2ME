@@ -23,7 +23,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public Hashtable fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable();
     { globals.put("ENV", new Hashtable()); }
     // |
-    public String username = loadRMS("OpenRMS", 1), build = "2026-27.1-05x01", chroot = "";
+    public String username = loadRMS("OpenRMS", 1), build = "2026-27.1-05x02", chroot = "";
     public static String passwd() { return loadRMS("OpenRMS", 2); }
     public static boolean passwd(String query) { return query != null && String.valueOf(query.hashCode()).equals(loadRMS("OpenRMS", 2)); }
     //
@@ -799,6 +799,11 @@ public class OpenTTY extends MIDlet implements CommandListener {
 
                 filename = "/dev/" + filename;
             }
+            else if (filename.startsWith("/proc/")) {
+                String content = readProc(filename, getCallerUid(scope));
+                if (content != null) { return new ByteArrayInputStream(content.getBytes("UTF-8")); }
+                return null;
+            }
             else if (filename.startsWith("/") && vfsDirIndex(filename.substring(0, filename.lastIndexOf('/') + 1)) != -1) {
                 if (filename.startsWith("/root/") && !isRootCaller(scope)) { return null; }
                 String full = filename;
@@ -810,11 +815,6 @@ public class OpenTTY extends MIDlet implements CommandListener {
                     if (content != null) { return new ByteArrayInputStream(content); }
                 }
                 filename = full;
-            }
-            else if (filename.startsWith("/proc/")) {
-                String content = readProc(filename, getCallerUid(scope));
-                if (content != null) { return new ByteArrayInputStream(content.getBytes("UTF-8")); }
-                filename = "/proc/" + filename.substring(6);
             }
 
             InputStream is = getClass().getResourceAsStream(filename);
@@ -1333,7 +1333,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     // uid: a shell started as root but named "lima" must still read /proc/1.
     
     // | (/proc virtual filesystem)
-    public String[] procFiles() { return new String[] { "cpuinfo", "meminfo", "uptime", "version" }; }
+    public String[] procFiles() { return new String[] { "cpuinfo", "loadavg", "meminfo", "uptime", "version" }; }
     public Vector procEntries(int uid) {
         Vector out = new Vector();
         for (Enumeration keys = sys.keys(); keys.hasMoreElements();) {
@@ -1344,11 +1344,22 @@ public class OpenTTY extends MIDlet implements CommandListener {
         }
         return out;
     }
-    public Vector procDirEntries(String pidStr, int uid) {
+    public Vector procDirEntries(String path, int uid) {
         Vector out = new Vector();
-        Process p = (Process) sys.get(pidStr);
+        if (path == null || path.length() == 0) { return out; }
+        String[] parts = split(path, '/');
+        if (parts.length == 0) { return out; }
+        Process p = (Process) sys.get(parts[0]);
         if (p == null || (uid != 0 && p.uid != uid)) { return out; }
-        out.addElement("cmdline"); out.addElement("comm"); out.addElement("stat"); out.addElement("status");
+        if (parts.length == 1) {
+            out.addElement("cmdline"); out.addElement("comm"); out.addElement("cwd");
+            out.addElement("environ"); out.addElement("exe"); out.addElement("fd/");
+            out.addElement("io"); out.addElement("limits"); out.addElement("stat");
+            out.addElement("statm"); out.addElement("status"); out.addElement("uptime");
+        }
+        else if (parts.length == 2 && parts[1].equals("fd")) {
+            out.addElement("0"); out.addElement("1"); out.addElement("2");
+        }
         return out;
     }
     public String readProc(String path, int uid) {
@@ -1362,6 +1373,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         if (parts.length == 1) {
             if (top.equals("uptime")) { return "" + ((System.currentTimeMillis() - uptime) / 1000); }
             else if (top.equals("version")) { return "OpenTTY " + build + " (J2ME Lua)"; }
+            else if (top.equals("loadavg")) { return "0.00 0.00 0.00 1/" + sys.size() + " " + sys.size(); }
             else if (top.equals("meminfo")) {
                 return "MemTotal:      " + (runtime.totalMemory() / 1024) + " kB\nMemFree:       " + (runtime.freeMemory() / 1024) + " kB\nMemAvailable:  " + (runtime.freeMemory() / 1024) + " kB";
             }
@@ -1375,12 +1387,86 @@ public class OpenTTY extends MIDlet implements CommandListener {
         if (uid != 0 && p.uid != uid) { return null; }
 
         long s = (System.currentTimeMillis() - p.startTime) / 1000;
+        String ppid = p.parentPid != null ? p.parentPid : (p.pid.equals("1") ? "0" : "1");
+        String state = p.exited ? "Z (zombie)" : "R (running)";
         if (file.equals("status")) {
-            return "Name:\t" + p.name + "\nState:\tR (running)\nPid:\t" + p.pid + "\nPPid:\t" + (p.pid.equals("1") ? "0" : "1") + "\nUid:\t" + p.uid + "\nGid:\t" + p.uid + "\nUtime:\t" + s + "\nStime:\t0\nPriority:\t" + p.priority + "\nNice:\t" + (p.priority - 10) + "\nThreads:\t1\nOwner:\t" + p.owner;
+            return "Name:\t" + p.name + "\nState:\t" + state + "\nPid:\t" + p.pid
+                + "\nPPid:\t" + ppid + "\nUid:\t" + p.uid + "\t" + p.uid + "\t" + p.uid + "\t" + p.uid
+                + "\nGid:\t" + p.uid + "\t" + p.uid + "\t" + p.uid + "\t" + p.uid
+                + "\nVmPeak:\t    " + (runtime.totalMemory() / 1024) + " kB"
+                + "\nVmSize:\t    " + (runtime.totalMemory() / 1024) + " kB"
+                + "\nVmRSS:\t    " + ((runtime.totalMemory() - runtime.freeMemory()) / 1024) + " kB"
+                + "\nUtime:\t" + s + "\nStime:\t0\nPriority:\t" + p.priority
+                + "\nNice:\t" + (p.priority - 10) + "\nThreads:\t1\nOwner:\t" + p.owner
+                + "\nvoluntary_ctxt_switches:\t" + s + "\nnonvoluntary_ctxt_switches:\t0";
         }
-        else if (file.equals("cmdline")) { return (p.cmd != null && p.cmd.length() > 0 ? p.cmd : p.name) + "\0"; }
+        else if (file.equals("cmdline")) {
+            String cmd = p.cmd != null && p.cmd.length() > 0 ? p.cmd : (p.name != null ? p.name : "");
+            String[] argv = split(cmd, ' ');
+            StringBuffer out = new StringBuffer();
+            for (int i = 0; i < argv.length; i++) {
+                if (argv[i].length() == 0) { continue; }
+                out.append(argv[i]).append('\0');
+            }
+            return out.toString();
+        }
         else if (file.equals("comm")) { return p.name != null ? p.name : ""; }
-        else if (file.equals("stat")) { return p.pid + " (" + (p.name != null ? p.name : "") + ") R " + (p.pid.equals("1") ? "0" : "1") + " " + p.uid + " " + p.uid + " 0 0 0 0 " + s + " 0 0 " + s + " 0 0 20"; }
+        else if (file.equals("cwd")) {
+            String pwd = p.scope == null ? null : (String) p.scope.get("PWD");
+            return (pwd == null ? "/" : pwd) + "\n";
+        }
+        else if (file.equals("exe")) {
+            String cmd = p.cmd != null ? p.cmd : "";
+            String[] argv = split(cmd, ' ');
+            return argv.length > 0 && argv[0].startsWith("/") ? argv[0] : "/bin/" + (p.name != null ? p.name : "init");
+        }
+        else if (file.equals("environ")) {
+            Hashtable env = scopeEnv(p.scope);
+            StringBuffer out = new StringBuffer();
+            if (env != null) {
+                for (Enumeration keys = env.keys(); keys.hasMoreElements();) {
+                    String key = (String) keys.nextElement();
+                    Object val = env.get(key);
+                    out.append(key).append('=').append(val == null ? "" : String.valueOf(val)).append('\0');
+                }
+            }
+            if (p.scope != null) {
+                for (int i = 0; i < 3; i++) {
+                    String key = i == 0 ? "USER" : i == 1 ? "PWD" : "HOME";
+                    Object val = p.scope.get(key);
+                    if (val != null && (env == null || !env.containsKey(key))) {
+                        out.append(key).append('=').append(String.valueOf(val)).append('\0');
+                    }
+                }
+            }
+            return out.toString();
+        }
+        else if (file.equals("stat")) {
+            return p.pid + " (" + (p.name != null ? p.name : "") + ") " + (p.exited ? "Z" : "R") + " " + ppid
+                + " " + p.uid + " " + p.uid + " 0 0 0 0 " + s + " 0 0 " + s + " 0 0 " + p.priority;
+        }
+        else if (file.equals("statm")) {
+            long used = (runtime.totalMemory() - runtime.freeMemory()) / 4096;
+            return used + " " + used + " 0 0 0 0 0";
+        }
+        else if (file.equals("io")) {
+            return "rchar: 0\nwchar: 0\nsyscr: 0\nsyscw: 0\nread_bytes: 0\nwrite_bytes: 0";
+        }
+        else if (file.equals("limits")) {
+            return "Max cpu time           unlimited  unlimited  seconds\n"
+                + "Max file size           unlimited  unlimited  bytes\n"
+                + "Max data size           unlimited  unlimited  bytes\n"
+                + "Max stack size          1048576    unlimited  bytes\n"
+                + "Max open files          64         64         files\n"
+                + "Max memory size         unlimited  unlimited  bytes";
+        }
+        else if (file.equals("uptime")) { return "" + s + "\n"; }
+        else if (file.equals("fd") && parts.length >= 3) {
+            String fd = parts[2];
+            if (fd.equals("0")) { return "/dev/stdin"; }
+            else if (fd.equals("1")) { return "/dev/stdout"; }
+            else if (fd.equals("2")) { return "/dev/stderr"; }
+        }
         return null;
     }
 }

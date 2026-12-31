@@ -18,4 +18,10 @@ for k,v in pairs({ ["TYPE"] = "platform", ["CONFIG"] = "configuration", ["PROFIL
 
 io.mount(io.read("/etc/fstab"))
 
+-- Run /etc/profile at boot when present; /bin/sh-shebang files run as shell
+-- scripts and everything else runs as Lua.
+if io.read("/etc/profile") ~= "" then
+    pcall(io.popen, "/etc/profile")
+end
+
 pcall(io.popen, "/bin/xterm", "", false)

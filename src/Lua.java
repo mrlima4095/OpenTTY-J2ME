@@ -4905,6 +4905,8 @@ public class Lua {
                         String[] cmds = midlet.split(code, '\n');
                         int status = 0;
                         for (int i = 0; i < cmds.length; i++) {
+                            String line = cmds[i].trim();
+                            if (line.length() == 0 || line.startsWith("#")) { continue; }
                             Vector payload = new Vector();
                             payload.addElement(cmds[i]);
                             status = exec(payload).intValue();
