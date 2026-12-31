@@ -1,16 +1,17 @@
 # OpenTTY Boot Menu
 
-OpenTTY reads a GRUB-style boot configuration at boot time from `/boot/grub.cfg`
-VFS/RMS stable state. This document explains the entries it accepts, the boot
-flow, and how path-based chroots work.
+OpenTTY reads a GRUB-style boot configuration from `/boot/grub.cfg`
+(RMS-backed). This document explains the entries
+it accepts, the boot flow, and how path-based chroots work. For a step-by-step
+tutorial on booting from a JSR-75 card, see [Using JSR-75 (`/mnt`)](JSR75.md).
 
 ## Configuration File
 
-`/boot/grub.cfg` is seeded from `src/boot/grub.cfg` and read with
-`read()`. A copy made on the device in `/boot/grub.cfg` (via
-`write("/boot/grub.cfg", ...)`) **overrides the seed**, because the boot
-loader reads the RMS-backed file first and falls back to the bundled resource
-only when it does not exist.
+`/boot/grub.cfg` lives in the RMS-backed `/boot/` tree and is read with
+`read("/boot/grub.cfg", globals)` (which also expands `$VAR` from `scope.ENV`).
+On a fresh install it does not exist yet: `Setup()` opens the **Config. OpenTTY**
+wizard with a default `OpenTTY` entry (`root=/`, `init=/bin/init`). You can also
+write the file directly as root with `io.write(content, "/boot/grub.cfg")`.
 
 The format is a small, GRUB-inspired language:
 
@@ -25,10 +26,10 @@ menuentry "OpenTTY" {
 
 ### Global settings
 
-| Setting   | Meaning                                                                 |
-|-----------|-------------------------------------------------------------------------|
-| `timeout` | Accepted for GRUB compatibility but **ignored** — no countdown or auto-boot. |
-| `default` | Accepted for GRUB compatibility but **ignored** — the first entry is always preselected. |
+| Setting   | Meaning                                                        |
+|-----------|----------------------------------------------------------------|
+| `timeout` | Accepted for GRUB compatibility but **ignored** — no countdown. |
+| `default` | Accepted for GRUB compatibility but **ignored** — no preselect or auto-boot. |
 
 ### Menu entries
 
@@ -36,72 +37,66 @@ A `menuentry "Title" { ... }` block declares one boot candidate:
 
 | Setting | Default     | Meaning                                                            |
 |---------|-------------|--------------------------------------------------------------------|
-| `root`  | `/`          | Root of the booted system. `/` boots the normal OpenTTY (RMS). Any other absolute path is used as a chroot root (see below). |
+| `root`  | `/`          | Root of the booted system. `/` boots the normal OpenTTY (RMS). Any other absolute path (typically `/mnt/<root>/`) is used as a chroot root. |
 | `init`  | `/bin/init`  | Script executed as PID 1 relative to `root`.                       |
 
 Comments start with `#` and blank lines are ignored.
 
 ## Boot Flow
 
-1. `loadBootMenu()` reads `/boot/grub.cfg` and parses it with `parseBootMenu()`.
-2. A config with at least one `menuentry` shows a `List` menu titled "OpenTTY -
-   Boot" that waits for the user to pick an entry and press **Boot** (or tap a
-   line — the list is implicit); there is no countdown or auto-boot. An empty
-   or missing config boots the default entry straight.
-3. `bootSelect(index)` runs on the current thread (the UI event thread) and
-   hands the entry to `bootEntry()`.
-4. `bootEntry()` reads `root`/`init` from the entry and applies it:
-
-   - Standard entry (`root=/` with `init=/bin/init`) → `defaultBoot(root, init)`
-     — shows the first-run account gate and then `bootKernel(root, init)`.
-   - Anything else → `bootKernel(root, init)` directly, which spawns the `init`
-     script as PID 1 (no OpenTTY account gate).
-
-   The chosen `root` is stored into `globals["ROOT"]` (so the shell resolves
-   every path against it) and `init` is passed as an argument — there is no
-   global `bootInit` variable.
+1. `Boot()` first runs `Setup()` (boot config, credentials, device name,
+   mirror) so a fresh install completes its wizard before booting.
+2. `Boot()` reads `/boot/grub.cfg` and counts `menuentry` blocks
+   (`countbootEntries`):
+   - **Zero** (empty/missing config) → boots `/` with `/bin/init` directly.
+   - **One** → parsed with `parseBootEntry` and booted directly with
+     `BootEntry(entry)` (no menu is shown).
+   - **Two or more** → a `List` titled "Boot Menu" waits for the user to pick
+     an entry and press **Boot** (or tap a line). There is no countdown.
+3. `BootEntry()` passes `root` and `init` to `Boot(root, init)`, which:
+   - sets `chroot` to `root` (`""` for `/`) and seeds `globals` with
+     `ROOT = root`, `PWD = "/home/"`, `USER = "root"`, `ALIAS = {}`;
+   - reads and executes `init` as PID 1 with `arg[0] = init`, using `globals`
+     as its scope (so `/bin/init` seeds `globals["ENV"]`, the base
+     environment cloned into every child scope).
+4. **Manual Boot** on the menu lets you type `Root` and `Init` for a one-off
+   boot without editing `/boot/grub.cfg`.
 
 ## Chroot (`root=/mnt/...`)
 
 When `root` is not `/`, it must be an absolute path to a folder on the real
-file system (a `FileConnection` root, typically an SD card). That folder
-becomes the system root: every path used by the shell, the `init` script, the
-apps, and the ELF emulator is redirected inside it.
+file system (a JSR-75 `FileConnection` root, typically on an SD card). That
+folder becomes the system root: paths used by `init`, the shell, apps, and the
+ELF emulator are redirected inside it.
 
-`OpenTTY.redirect(path)` performs the mapping and is applied everywhere a path
-enters the system (`getInputStream`, `write`, `deleteFile`, and from Lua
-`dirs`, `chdir`, `MKDIR`):
+- `solvepath(path, scope)` prepends `scope["ROOT"]` to absolute paths.
+- `redirect(path)` prepends the boot `chroot` to paths not already under it.
 
-| Path prefix                        | Mapping                      |
-|------------------------------------|------------------------------|
-| `/boot/`, `/proc/`, `/tmp/`, `/mnt/`, `/dev/` | Kept as-is — always the global system mounts, never redirected. |
-| `/` (and everything else)           | Rewritten under the chroot root, e.g. `/etc/fstab` → `/mnt/Card/OpenTTY/etc/fstab`. |
-
-Global mounts are shared across all roots so that `/boot` (firmware/RMS),
-`/proc` (virtual), `/tmp` (session RAM) and `/mnt` (real file system
-browsing) behave identically whether OpenTTY boots from RMS or from a card.
+Both are applied in `getInputStream`, `write`, `deleteFile`, and from Lua in
+`dirs`, `chdir`, `MKDIR`. Global mounts are excluded: `/boot`, `/proc`, `/tmp`,
+`/mnt`, `/dev` are never redirected, and neither is a path already inside the
+chroot root.
 
 Example — a second boot candidate running from an SD card:
 
 ```
-set default="OpenTTY"
-
 menuentry "OpenTTY" {
     root=/
     init=/bin/init
 }
 
 menuentry "OpenTTY SD (chroot)" {
-    root=/mnt/Card/OpenTTY
+    root=/mnt/Card/OpenTTY/
     init=/bin/init
 }
 ```
 
+See [Using JSR-75 (`/mnt`)](JSR75.md) for the full tutorial: permissions,
+building the root tree, and booting directly into `/mnt`.
+
 ## Where the code lives
 
-The boot logic is implemented in `src/OpenTTY.java`:
-`loadBootMenu`, `parseBootMenu`, `showBootMenu`, `bootSelect`, `bootEntry`,
-`clearBoot`, `defaultBoot`, `bootKernel`, and `redirect`. Menu
-entries are plain `Hashtable`s (keys `title`, `root`, `init`) — there is no
-`BootEntry` class. Lua-side redirection hooks for `dirs`/`chdir`/`MKDIR` are
-in `src/Lua.java`.
+`src/OpenTTY.java`: `SetupBoot`, `Boot`, `BootEntry`, `countbootEntries`,
+`parseBootEntry`, `redirect`, `solvepath`. Menu entries are plain
+`Hashtable`s with `title`, `root`, `init` keys (no `BootEntry` class).
+Lua-side redirection hooks for `dirs`/`chdir`/`MKDIR` are in `src/Lua.java`.
