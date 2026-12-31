@@ -23,7 +23,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public Hashtable fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable();
     { globals.put("ENV", new Hashtable()); }
     // |
-    public String username = loadRMS("OpenRMS", 1), build = "2026-27.1-04x99", chroot = "";
+    public String username = loadRMS("OpenRMS", 1), build = "2026-27.1-05x00", chroot = "";
     public static String passwd() { return loadRMS("OpenRMS", 2); }
     public static boolean passwd(String query) { return query != null && String.valueOf(query.hashCode()).equals(loadRMS("OpenRMS", 2)); }
     //
