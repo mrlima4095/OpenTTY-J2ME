@@ -20,11 +20,11 @@ local previous = ""
 
 io.write(string.env(io.read("/etc/motd")))
 
--- Prefer the user's ~/.profile (/root/.profile for root), falling back to
--- the legacy /home/.initrc when no profile is installed.
-local user = scope["USER"] or "root"
-local profile = "/home/" .. user .. "/.profile"
-if os.getuid() == 0 or user == "root" then profile = "/root/.profile" end
+-- Prefer ~/.profile: /home is global in OpenTTY, so it is /home/.profile for
+-- regular users and /root/.profile for root. Fall back to the legacy
+-- /home/.initrc when no profile is installed.
+local profile = "/home/.profile"
+if os.getuid() == 0 then profile = "/root/.profile" end
 local startup = "/home/.initrc"
 if io.read(profile) ~= "" then startup = profile end
 pcall(io.popen, startup)
