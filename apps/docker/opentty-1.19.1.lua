@@ -2,6 +2,11 @@ return {
     name = "opentty-1.19.1",
     version = "1.19.1",
     description = "OpenTTY 1.19.1 container image",
+    env = {
+        VERSION = "1.19.1",
+        PATCH = "RISC-V Revival",
+        RELEASE = "beta",
+    },
     sources_version = "1.19.1",
     packages = {
         "libcore",

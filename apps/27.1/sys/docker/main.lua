@@ -206,6 +206,33 @@ local function ensure_server()
     return daemon
 end
 
+local function image_env(name)
+    local env = {}
+    local meta = nil
+    local meta_raw = io.read(image_root(name) .. "etc/docker-image.lua")
+    if meta_raw and meta_raw ~= "" then
+        local ok, v = pcall(load, meta_raw)
+        if ok and type(v) == "table" then meta = v end
+        if not meta and ok and type(v) == "function" then
+            local ok2, vv = pcall(v)
+            if ok2 and type(vv) == "table" then meta = vv end
+        end
+    end
+    if not meta then
+        local img = load_image(name)
+        if type(img) == "table" then meta = img end
+    end
+    if type(meta) == "table" then
+        if type(meta.env) == "table" then
+            for k, v in pairs(meta.env) do env[tostring(k)] = tostring(v) end
+        end
+        if env["VERSION"] == nil and meta.version ~= nil then env["VERSION"] = tostring(meta.version) end
+        if env["PATCH"] == nil and meta.patch ~= nil then env["PATCH"] = tostring(meta.patch) end
+        if env["RELEASE"] == nil and meta.release ~= nil then env["RELEASE"] = tostring(meta.release) end
+    end
+    return env
+end
+
 local function request_error(result)
     if type(result) == "string" then
         print(result)
@@ -255,7 +282,49 @@ if arg[1] == "pull" then
         local local_sources = io.read("/etc/sources")
         if local_sources and local_sources ~= "" then io.write(local_sources, root .. "etc/sources") end
     end
-    if not io.read(root .. "etc/motd") then io.write("Welcome to " .. (img.name or name) .. " " .. (img.version or ""), root .. "etc/motd") end
+    -- Persist image metadata/env so the container daemon can apply it.
+    local function q(s)
+        s = tostring(s or "")
+        local out = ""
+        local i = 1
+        while i <= #s do
+            local c = string.sub(s, i, i)
+            if c == "\\" then out = out .. "\\\\"
+            elseif c == "\"" then out = out .. "\\\""
+            elseif c == "\n" then out = out .. "\\n"
+            else out = out .. c end
+            i = i + 1
+        end
+        return "\"" .. out .. "\""
+    end
+    local img_env = {}
+    if type(img.env) == "table" then
+        for k, v in pairs(img.env) do img_env[k] = tostring(v) end
+    end
+    if img_env["VERSION"] == nil and img.version ~= nil then img_env["VERSION"] = tostring(img.version) end
+    if img_env["PATCH"] == nil and img.patch ~= nil then img_env["PATCH"] = tostring(img.patch) end
+    if img_env["RELEASE"] == nil and img.release ~= nil then img_env["RELEASE"] = tostring(img.release) end
+    local meta = "return {\n"
+    meta = meta .. "    name = " .. q(img.name or name) .. ",\n"
+    meta = meta .. "    version = " .. q(img.version or "") .. ",\n"
+    meta = meta .. "    env = {\n"
+    for k, v in pairs(img_env) do
+        meta = meta .. "        [" .. q(k) .. "] = " .. q(v) .. ",\n"
+    end
+    meta = meta .. "    }\n}\n"
+    io.write(meta, root .. "etc/docker-image.lua")
+
+    local osr = "PRETTY_NAME=\"OpenTTY " .. tostring(img_env["VERSION"] or img.version or "") .. " (" .. tostring(img_env["PATCH"] or img.patch or "") .. ")\"\n"
+    osr = osr .. "NAME=\"OpenTTY\"\n"
+    osr = osr .. "VERSION_ID=\"" .. tostring(img_env["VERSION"] or img.version or "") .. "\"\n"
+    osr = osr .. "VERSION=\"" .. tostring(img_env["VERSION"] or img.version or "") .. " (" .. tostring(img_env["PATCH"] or img.patch or "") .. ")\"\n"
+    osr = osr .. "VERSION_CODENAME=\"" .. tostring(img_env["PATCH"] or img.patch or "") .. "\"\n"
+    osr = osr .. "IMAGE_ID=\"" .. tostring(img.name or name) .. "\"\n"
+    osr = osr .. "HOME_URL=\"http://opentty.fun/\"\n"
+    io.write(osr, root .. "etc/os-release")
+    if not io.read(root .. "etc/motd") then
+        io.write("Welcome to OpenTTY $VERSION ($PATCH)\n", root .. "etc/motd")
+    end
 
     local pkgs = img.packages or {}
     local has_pkg = false
@@ -296,7 +365,7 @@ elseif arg[1] == "connect" then
     local daemon = ensure_server()
     local id = gen_id()
     local root = image_root(name)
-    local result = os.request(daemon, "create", { id = id, name = name, root = root })
+    local result = os.request(daemon, "create", { id = id, name = name, root = root, env = image_env(name) })
     request_error(result)
     if result == false or result == nil then
         print("docker: failed to register container")
@@ -319,9 +388,14 @@ elseif arg[1] == "start" then
     local daemon = ensure_server()
     local existing = os.request(daemon, "ps", {})
     local known = false
+    local known_name = target
     if type(existing) == "table" then
         for _, c in pairs(existing) do
-            if c.id == target or c.name == target or string.startswith(c.id, target) then known = true break end
+            if c.id == target or c.name == target or string.startswith(c.id, target) then
+                known = true
+                known_name = c.name or target
+                break
+            end
         end
     end
     if not known and not is_pulled(target) then
@@ -332,7 +406,16 @@ elseif arg[1] == "start" then
             os.exit(1)
         end
     end
-    local result = os.request(daemon, "start", { id = target, name = target, root = image_root(target) })
+    local payload = { id = target }
+    if not known then
+        payload.name = target
+        payload.root = image_root(target)
+        payload.env = image_env(target)
+    else
+        local env = image_env(known_name)
+        if next(env) ~= nil then payload.env = env end
+    end
+    local result = os.request(daemon, "start", payload)
     request_error(result)
     if result == false or result == nil then
         print("docker: failed to start container " .. target)
@@ -468,6 +551,13 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
         env.IMAGE = c.name
         env.SHELL = "/bin/sh"
         env.TERM = "vt100"
+        local locked = { USER = true, HOME = true, PWD = true, HOSTNAME = true, CONTAINER = true, IMAGE = true, TERM = true }
+        if type(c.env) == "table" then
+            for k, v in pairs(c.env) do
+                k = tostring(k)
+                if not locked[k] then env[k] = tostring(v) end
+            end
+        end
         s["ENV"] = env
         s["ROOT"] = c.root
         s["PWD"] = "/home/"
@@ -494,13 +584,18 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
             local id = data.id or ""
             local name = data.name or id
             local root = data.root or ("/var/docker/" .. name .. "/")
-            if db[id] then return true end
+            if db[id] then
+                if type(data.env) == "table" then db[id].env = data.env end
+                if data.root then db[id].root = data.root end
+                return true
+            end
             db[id] = {
                 id = id,
                 name = name,
                 status = "created",
                 root = root,
                 pid = nil,
+                env = data.env,
             }
             logs[id] = {}
             return true
@@ -510,11 +605,13 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
             local c = get_container(data.id)
             if not c and data.name then
                 local id = gen_id()
-                c = { id = id, name = data.name, status = "created", root = data.root or ("/var/docker/" .. data.name .. "/") }
+                c = { id = id, name = data.name, status = "created", root = data.root or ("/var/docker/" .. data.name .. "/"), env = data.env }
                 db[id] = c
                 logs[id] = {}
             end
             if not c then return "docker: container not found" end
+            if type(data.env) == "table" then c.env = data.env end
+            if data.root then c.root = data.root end
             if c.status == "running" then return "docker: container already running" end
             c.status = "running"
 

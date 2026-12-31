@@ -2,6 +2,11 @@ return {
     name = "opentty-1.18.1",
     version = "1.18.1",
     description = "OpenTTY 1.18.1 container image",
+    env = {
+        VERSION = "1.18.1",
+        PATCH = "Fear Fog",
+        RELEASE = "stable",
+    },
     sources_version = "1.18.1",
     packages = {
         "xterm",
