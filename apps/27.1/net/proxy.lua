@@ -2,7 +2,7 @@
 
 
 local scope = { PWD = "/home/", USER = java.midlet.username, ROOT = "/", ALIAS = {} }
-local username = arg[1]
+local username = arg[1] or io.read((os.getuid() == 0 and "/root/" or "/home/") .. ".shprxy")
 local function app()
     local ok, conn, i, o = pcall(socket.connect, "socket://opentty.fun:4096")
     if not ok then
