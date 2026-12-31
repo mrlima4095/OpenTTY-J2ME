@@ -4511,6 +4511,7 @@ public class Lua {
                 else if (mainCommand.indexOf('/') < 0 && !mainCommand.equals(".") && (program = midlet.findProgram(mainCommand, father)) != null && (in = open(program, father)) != null) {
                     status = ((Integer) popen(program, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue();
                 }
+                else if ((in = open("/bin/" + mainCommand, father)) != null) { status = ((Integer) popen("/bin/" + mainCommand, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue(); }
                 else if (mainCommand.equals(".")) {
                     if (cmdArgs.length == 0) { }
                     else if ((in = open(midlet.joinpath(cmdArgs[0], father), father)) != null) {
@@ -4978,10 +4979,11 @@ public class Lua {
 
                 if (target.equals("/proc/") || target.startsWith("/proc/")) {
                     String rest = target.substring(6);
-                    if (rest.equals("") || rest.equals("/")) { father.put("PWD", "/proc/"); return new Double(0); }
-                    String pd = rest.endsWith("/") ? rest.substring(0, rest.length() - 1) : rest;
-                    if (pd.indexOf('/') != -1) { return new Double(127); }
-                    Process pp = (Process) midlet.sys.get(pd);
+                    while (rest.endsWith("/")) { rest = rest.substring(0, rest.length() - 1); }
+                    if (rest.equals("")) { father.put("PWD", "/proc/"); return new Double(0); }
+                    String[] pparts = midlet.split(rest, '/');
+                    if (pparts.length < 1) { return new Double(127); }
+                    Process pp = (Process) midlet.sys.get(pparts[0]);
                     if (pp == null) { return new Double(127); }
                     if (id != 0 && pp.uid != id) { return new Double(13); }
                     father.put("PWD", target.endsWith("/") ? target : target + "/");
