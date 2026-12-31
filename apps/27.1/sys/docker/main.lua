@@ -8,53 +8,25 @@ OpenTTY Docker - J2ME Container Runtime
 Usage: docker <command> [options]
 
 Commands:
-  run <image>          Run a container from an image file
-  exec <id> <cmd>      Execute a command in a running container
+  pull <image>         Download image descriptor and install packages
+  connect <image>      Start xterm inside image root (/var/docker/<image>)
+  exec <id|image> <cmd> Execute a command in a running container
   ps                   List running containers
-  pull <source>        Pull an image from source
-  stop <id>            Stop a running container
-  kill <id>            Force kill a container
-  rm <id>              Remove a stopped container
-  images               List available images
-  logs <id>            Show container logs
+  stop <id|image>      Stop a running container
+  kill <id|image>      Force kill a container
+  rm <id|image>        Remove a stopped container
+  images               List pulled images
+  logs <id|image>      Show container logs
   login <user> <pass>  Authenticate as root
   help                 Show this help
 
-Images are .lua files in /etc/docker/image/ or /lib/docker/.
+Image descriptors are fetched from the mirror (/apps/docker/<image>.lua).
+Pulled images are installed under /var/docker/<image>/.
 ]]
 
-local function find_image(name)
-    local paths = { "/home/" }
-    for _, base in pairs(paths) do
-        local file = io.open(base .. name)
-        if file then
-            local content = io.read(file)
-            io.close(file)
-            return content, base .. name
-        end
-    end
-
-    if string.find(name, "/") then
-        local file = io.open(name)
-        if file then
-            local content = io.read(file)
-            io.close(file)
-            return content, name
-        end
-    end
-
-    return nil
-end
-
-local function gen_id()
-    local chars = "abcdef0123456789"
-    local id = ""
-    for i = 1, 8 do
-        local r = math.random(1, #chars)
-        id = id .. string.sub(chars, r, r)
-    end
-    return id
-end
+local server = io.read("/etc/mirror") or "http://opentty.fun"
+local PULL_DIR = "/var/docker/images/"
+local ROOT_DIR = "/var/docker/"
 
 local function pad(s, width)
     s = tostring(s or "")
@@ -70,6 +42,136 @@ local function sep(n)
     return out
 end
 
+local function mkdirp(path)
+    if not path or path == "" then return end
+    local cur = ""
+    local i = 1
+    while i <= #path do
+        local c = string.sub(path, i, i)
+        cur = cur .. c
+        if c == "/" and #cur > 1 then pcall(os.mkdir, cur) end
+        i = i + 1
+    end
+    pcall(os.mkdir, path)
+end
+
+local function parent(path)
+    if not path then return nil end
+    local i = #path
+    while i > 1 do
+        if string.sub(path, i, i) == "/" then return string.sub(path, 1, i) end
+        i = i - 1
+    end
+    return nil
+end
+
+local function read_local(name)
+    local paths = { PULL_DIR .. name .. ".lua", "/home/" .. name .. ".lua", "/home/" .. name, name }
+    for _, p in pairs(paths) do
+        local c = io.read(p)
+        if c and c ~= "" then return c, p end
+    end
+    return nil, nil
+end
+
+local function load_image(name)
+    local content, path = read_local(name)
+    if not content then return nil, nil, "image not found" end
+    local ok, img = pcall(load, content)
+    if not ok or type(img) ~= "function" then return nil, nil, "invalid image format" end
+    local ok2, val = pcall(img)
+    if not ok2 or type(val) ~= "table" then return nil, nil, "failed to load image" end
+    return val, path, nil
+end
+
+local function save_image(name, content)
+    mkdirp(PULL_DIR)
+    io.write(content, PULL_DIR .. name .. ".lua")
+end
+
+local function fetch_image(name)
+    local content, path = read_local(name)
+    if content then return content, path, nil end
+    local url = server .. "/apps/docker/" .. name .. ".lua"
+    local ok, body = pcall(socket.http.get, url)
+    if not ok or not body or body == "" or string.find(body, "File '") == 1 or string.find(body, "Invalid API") == 1 then
+        return nil, nil, "image not found: " .. name
+    end
+    save_image(name, body)
+    return body, PULL_DIR .. name .. ".lua", nil
+end
+
+local function parse_sources_text(text)
+    local ok, t = pcall(load, text)
+    if not ok or type(t) ~= "function" then return nil end
+    local ok2, val = pcall(t)
+    if not ok2 or type(val) ~= "table" then return nil end
+    return val
+end
+
+local function install_package(pkg_name, mirror, db_version, root, report)
+    local function note(msg) print(msg) if report then report(msg) end end
+    local pkg = mirror[pkg_name]
+    if not pkg then note(":: package " .. pkg_name .. " not found") return false end
+    if pkg.depends then
+        for _, dep in ipairs(pkg.depends) do
+            if not install_package(dep, mirror, db_version, root, report) then return false end
+        end
+    end
+    local dest = root .. string.sub(pkg.here, 2)
+    local dir = parent(dest)
+    if dir then mkdirp(dir) end
+    note(":: downloading " .. pkg_name)
+    local url = server .. "/apps/" .. db_version .. "/" .. pkg.remote
+    local ok, stream = pcall(socket.http.rget, url)
+    if not ok then
+        note(":: error downloading " .. pkg_name .. ": " .. tostring(stream))
+        return false
+    end
+    local copied, err = pcall(io.copy, stream, dest)
+    if type(stream) == "userdata" then pcall(io.close, stream) end
+    if not copied then
+        note(":: error installing " .. pkg_name .. ": " .. tostring(err))
+        return false
+    end
+    note(":: installed " .. dest)
+    return true
+end
+
+local function image_root(name)
+    return ROOT_DIR .. name .. "/"
+end
+
+local function is_pulled(name)
+    local r = io.read(image_root(name) .. "bin/xterm")
+    if r and r ~= "" then return true end
+    local r2 = io.read(image_root(name) .. "bin/init")
+    return r2 and r2 ~= ""
+end
+
+local function gen_id()
+    local chars = "abcdef0123456789"
+    local id = ""
+    for i = 1, 8 do
+        local r = math.random(1, #chars)
+        id = id .. string.sub(chars, r, r)
+    end
+    return id
+end
+
+local function ensure_server()
+    local daemon = os.getpid("conteinerd")
+    if not daemon then
+        os.request(1, "serve", os.join(arg[0]))
+        daemon = os.getpid("conteinerd")
+        if not daemon then
+            print("docker: failed to start container daemon")
+            os.exit(1)
+        end
+    end
+    return daemon
+end
+
 local function request_error(result)
     if type(result) == "string" then
         print(result)
@@ -77,234 +179,175 @@ local function request_error(result)
     end
 end
 
-local server
-local function ensure_server()
-    server = os.getpid("conteinerd")
-    if not server then
-        os.request(1, "serve", os.join(arg[0]))
-        server = os.getpid("conteinerd")
-        if not server then
-            print("docker: failed to start container daemon")
-            os.exit(1)
+if arg[1] == "pull" then
+    if not arg[2] then
+        print("docker: usage: docker pull <image>")
+        os.exit(2)
+    end
+    local name = arg[2]
+    print(":: pulling " .. name)
+    local content, path, err = fetch_image(name)
+    if not content then print("docker: " .. tostring(err)) os.exit(1) end
+    local img = select(1, load_image(name))
+    if not img then
+        -- load from fetched content
+        local ok, fn = pcall(load, content)
+        if ok and type(fn) == "function" then ok, fn = pcall(fn) end
+        if not ok or type(fn) ~= "table" then print("docker: invalid image") os.exit(2) end
+        img = fn
+    end
+
+    local sources = nil
+    if type(img.sources) == "string" then sources = parse_sources_text(img.sources) end
+    if not sources and type(img.sources) == "table" then sources = img.sources end
+    if not sources then
+        -- fallback to local /etc/sources
+        local ok, t = pcall(load, io.read("/etc/sources") or "")
+        if ok and type(t) == "function" then local ok2, v = pcall(t) if ok2 then sources = v end end
+    end
+    if not sources or type(sources.mirror) ~= "table" then
+        print("docker: image has no sources")
+        os.exit(2)
+    end
+
+    local root = image_root(name)
+    mkdirp(root)
+    mkdirp(root .. "home/")
+    mkdirp(root .. "bin/")
+    mkdirp(root .. "etc/")
+    mkdirp(root .. "lib/")
+    mkdirp(root .. "tmp/")
+
+    local db_version = img.sources_version or sources.version or "27.1"
+    local pkgs = img.packages or {}
+    local ok_all = true
+    for _, pkg in ipairs(pkgs) do
+        if not install_package(pkg, sources.mirror, db_version, root, nil) then
+            ok_all = false
         end
     end
-    return server
-end
 
-if arg[1] == "run" then
+    -- basic config files
+    if not io.read(root .. "etc/hostname") then io.write(name, root .. "etc/hostname") end
+    if not io.read(root .. "etc/motd") then io.write("Welcome to " .. (img.name or name) .. " " .. (img.version or ""), root .. "etc/motd") end
+
+    if ok_all then
+        print(":: image " .. name .. " ready at " .. root)
+    else
+        print(":: image " .. name .. " pulled with errors")
+        os.exit(1)
+    end
+
+elseif arg[1] == "connect" then
     if not arg[2] then
-        print("docker: usage: docker run <image> [options]")
+        print("docker: usage: docker connect <image>")
         os.exit(2)
     end
-
-    local image_name = arg[2]
-    local content, path = find_image(image_name)
-    if not content then
-        print("docker: " .. image_name .. ": image not found")
-        os.exit(127)
-    end
-
-    local ok, image = pcall(load, content)
-    if not ok then
-        print("docker: " .. image_name .. ": invalid image format")
-        os.exit(2)
-    end
-
-    if type(image) == "function" then
-        ok, image = pcall(image)
-    end
-
-    if not ok or type(image) ~= "table" then
-        print("docker: " .. image_name .. ": failed to load image")
-        os.exit(2)
+    local name = arg[2]
+    if not is_pulled(name) then
+        print("docker: image not pulled, running pull...")
+        os.execute("docker pull " .. name)
+        if not is_pulled(name) then
+            print("docker: " .. name .. ": image not ready")
+            os.exit(1)
+        end
     end
 
     local daemon = ensure_server()
     local id = gen_id()
-    local name = image["name"] or (image_name .. "-" .. id)
-    local result = os.request(daemon, "create", {
-        id = id,
-        name = name,
-        image = image,
-        path = path,
-    })
+    local root = image_root(name)
+    local result = os.request(daemon, "create", { id = id, name = name, root = root })
     request_error(result)
+    os.request(daemon, "start", { id = id })
+    print("docker: connected to " .. name .. " (" .. id .. ")")
 
-    if result then
-        os.request(daemon, "start", { id = id })
-        print("docker: container " .. id .. " started (" .. name .. ")")
-    else
-        print("docker: failed to create container")
-        os.exit(1)
+elseif arg[1] == "images" then
+    print(pad("NAME", 24) .. " " .. pad("VERSION", 10) .. " " .. pad("STATUS", 10))
+    print(sep(48))
+    local seen = {}
+    local list = io.dirs(PULL_DIR)
+    if list then
+        for _, f in pairs(list) do
+            local name = f
+            if string.endswith(name, ".lua") then name = string.sub(name, 1, #name - 4) end
+            if name ~= "" and not seen[name] then
+                local img = load_image(name)
+                local status = is_pulled(name) and "pulled" or "available"
+                local ver = img and img.version or "-"
+                print(pad(name, 24) .. " " .. pad(ver, 10) .. " " .. pad(status, 10))
+                seen[name] = true
+            end
+        end
     end
+    if not next(seen) then print("No pulled images. Use: docker pull <image>") end
 
 elseif arg[1] == "exec" then
     if not arg[2] or not arg[3] then
-        print("docker: usage: docker exec <id> <command>")
+        print("docker: usage: docker exec <id|image> <command>")
         os.exit(2)
     end
-
     local daemon = ensure_server()
-    local result = os.request(daemon, "exec", {
-        id = arg[2],
-        cmd = arg[3],
-    })
-
-    if result then
-        print(tostring(result))
-    else
+    local cmd = table.concat(arg, " ", 3)
+    local result = os.request(daemon, "exec", { id = arg[2], cmd = cmd })
+    if result == nil or result == false then
         print("docker: " .. arg[2] .. ": container not found or not running")
         os.exit(1)
     end
+    print(tostring(result))
 
 elseif arg[1] == "ps" then
     local daemon = ensure_server()
     local containers = os.request(daemon, "ps", {})
-
-    if containers and type(containers) == "table" then
+    if type(containers) == "table" then
         local count = 0
-        print(pad("ID", 10) .. " " .. pad("NAME", 20) .. " " .. pad("STATUS", 10) .. " " .. pad("IMAGE", 15))
-        print(sep(58))
+        print(pad("ID", 10) .. " " .. pad("NAME", 20) .. " " .. pad("STATUS", 10) .. " " .. pad("ROOT", 24))
+        print(sep(68))
         for _, c in pairs(containers) do
-            print(pad(c.id, 10) .. " " .. pad(c.name, 20) .. " " .. pad(c.status, 10) .. " " .. pad(c.image, 15))
+            print(pad(c.id, 10) .. " " .. pad(c.name, 20) .. " " .. pad(c.status, 10) .. " " .. pad(c.root, 24))
             count = count + 1
         end
-        if count == 0 then
-            print("No running containers.")
-        end
-    elseif type(containers) == "string" then
-        print(containers)
+        if count == 0 then print("No running containers.") end
     else
         print("No running containers.")
     end
 
-elseif arg[1] == "images" then
-    local images = {}
-    local search_paths = { "/etc/docker/image/", "/lib/docker/" }
-
-    for _, base in pairs(search_paths) do
-        local dirs = io.dirs(base)
-        if dirs then
-            for _, name in pairs(dirs) do
-                if string.endswith(name, ".lua") then
-                    local content = find_image(string.sub(name, 1, -5))
-                    if content then
-                        local ok, fn = pcall(load, content)
-                        if ok and type(fn) == "function" then
-                            ok, fn = pcall(fn)
-                        end
-                        if ok and type(fn) == "table" then
-                            table.insert(images, {
-                                name = fn["name"] or name,
-                                version = fn["version"] or "unknown",
-                                release = fn["release"] or "stable",
-                            })
-                        end
-                    end
-                end
-            end
-        end
-    end
-
-    print(pad("NAME", 20) .. " " .. pad("VERSION", 10) .. " " .. pad("RELEASE", 10))
-    print(sep(44))
-    for _, img in pairs(images) do
-        print(pad(img.name, 20) .. " " .. pad(img.version, 10) .. " " .. pad(img.release, 10))
-    end
-    if #images == 0 then
-        print("No images found.")
-    end
-
 elseif arg[1] == "stop" then
-    if not arg[2] then
-        print("docker: usage: docker stop <id>")
-        os.exit(2)
-    end
-
+    if not arg[2] then print("docker: usage: docker stop <id>") os.exit(2) end
     local daemon = ensure_server()
     local result = os.request(daemon, "stop", { id = arg[2] })
     request_error(result)
-    if result then
-        print("docker: container " .. arg[2] .. " stopped")
-    else
-        print("docker: " .. arg[2] .. ": container not found or not running")
-        os.exit(1)
-    end
+    if result then print("docker: container " .. arg[2] .. " stopped") else print("docker: " .. arg[2] .. ": container not found or not running") os.exit(1) end
 
 elseif arg[1] == "kill" then
-    if not arg[2] then
-        print("docker: usage: docker kill <id>")
-        os.exit(2)
-    end
-
+    if not arg[2] then print("docker: usage: docker kill <id>") os.exit(2) end
     local daemon = ensure_server()
     local result = os.request(daemon, "kill", { id = arg[2] })
     request_error(result)
-    if result then
-        print("docker: container " .. arg[2] .. " killed")
-    else
-        print("docker: " .. arg[2] .. ": container not found")
-        os.exit(1)
-    end
+    if result then print("docker: container " .. arg[2] .. " killed") else print("docker: " .. arg[2] .. ": container not found") os.exit(1) end
 
 elseif arg[1] == "rm" then
-    if not arg[2] then
-        print("docker: usage: docker rm <id>")
-        os.exit(2)
-    end
-
+    if not arg[2] then print("docker: usage: docker rm <id>") os.exit(2) end
     local daemon = ensure_server()
     local result = os.request(daemon, "remove", { id = arg[2] })
     request_error(result)
-    if result then
-        print("docker: container " .. arg[2] .. " removed")
-    else
-        print("docker: " .. arg[2] .. ": container not found or still running")
-        os.exit(1)
-    end
-
-elseif arg[1] == "pull" then
-    if not arg[2] then
-        print("docker: usage: docker pull <source>")
-        os.exit(2)
-    end
-
-    local content, path = find_image(arg[2])
-    if content then
-        print("docker: image " .. arg[2] .. " found at " .. path)
-    else
-        print("docker: " .. arg[2] .. ": image not found")
-        os.exit(127)
-    end
-
-elseif arg[1] == "login" then
-    if not arg[2] or not arg[3] then
-        print("docker: usage: docker login <user> <password>")
-        os.exit(2)
-    end
-
-    local status = os.su(arg[2], arg[3])
-    if status == 0 then
-        print("docker: logged in as " .. arg[2])
-    else
-        print("docker: login failed for " .. arg[2])
-        os.exit(13)
-    end
+    if result then print("docker: container " .. arg[2] .. " removed") else print("docker: " .. arg[2] .. ": container not found or still running") os.exit(1) end
 
 elseif arg[1] == "logs" then
-    if not arg[2] then
-        print("docker: usage: docker logs <id>")
-        os.exit(2)
-    end
-
+    if not arg[2] then print("docker: usage: docker logs <id>") os.exit(2) end
     local daemon = ensure_server()
     local result = os.request(daemon, "logs", { id = arg[2] })
-    if result then
-        print(tostring(result))
-    else
-        print("docker: " .. arg[2] .. ": container not found")
-        os.exit(1)
-    end
+    if result then print(tostring(result)) else print("docker: " .. arg[2] .. ": container not found") os.exit(1) end
+
+elseif arg[1] == "login" then
+    if not arg[2] or not arg[3] then print("docker: usage: docker login <user> <password>") os.exit(2) end
+    local status = os.su(arg[2], arg[3])
+    if status == 0 then print("docker: logged in as " .. arg[2]) else print("docker: login failed for " .. arg[2]) os.exit(13) end
+
+elseif arg[1] == "run" then
+    -- Backward compat: run == pull + connect
+    if not arg[2] then print("docker: usage: docker run <image>") os.exit(2) end
+    os.execute("docker pull " .. arg[2])
+    os.execute("docker connect " .. arg[2])
 
 elseif arg[1] == "help" or arg[1] == "--help" or arg[1] == nil then
     print(HELP)
@@ -319,7 +362,7 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
     local function get_container(id)
         if db[id] then return db[id] end
         for _, c in pairs(db) do
-            if c.id == id or string.startswith(c.id, id) then
+            if c.id == id or c.name == id or string.startswith(c.id, id) then
                 return c
             end
         end
@@ -328,77 +371,44 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
 
     return function(payload, args, scope, pid, uid)
         if payload == "create" then
-            local data = args
-            local id = data.id
-            local image = data.image
-
-            local container_scope = {
-                PWD = "/home/",
-                USER = "guest",
-                ROOT = "/mnt/docker/" .. id .. "/",
-                ALIAS = {},
-            }
-
-            local image_scope = image["scope"] or {}
-            for k, v in pairs(image_scope) do
-                container_scope[k] = v
-            end
-
-            local fs = image["fs"] or {}
-            local root = container_scope["ROOT"]
-            os.mkdir(root)
-            for path, entries in pairs(fs) do
-                local full = root
-                if path ~= "/" then
-                    full = root .. string.sub(path, 2)
-                end
-                os.mkdir(full)
-                if type(entries) == "table" then
-                    for name, content in pairs(entries) do
-                        if type(content) == "string" then
-                            if string.sub(name, -1) == "/" then
-                                os.mkdir(full .. name)
-                            elseif content ~= "" then
-                                io.write(content, full .. name)
-                            end
-                        end
-                    end
-                elseif type(entries) == "string" then
-                    io.write(entries, full)
-                end
-            end
-
+            local data = args or {}
+            local id = data.id or ""
+            local name = data.name or id
+            local root = data.root or ("/var/docker/" .. name .. "/")
+            if db[id] then return true end
             db[id] = {
                 id = id,
-                name = data.name or id,
+                name = name,
                 status = "created",
-                image = image["name"] or "unknown",
-                image_data = image,
-                path = data.path,
-                scope = container_scope,
-                password = image["password"] or "",
+                root = root,
                 pid = nil,
             }
             logs[id] = {}
-
             return true
 
         elseif payload == "start" then
             local c = get_container(args.id)
             if not c then return false end
             if c.status == "running" then return false end
-
             c.status = "running"
 
             local function run_container()
                 os.setproc("name", "docker:" .. c.name)
-                os.setproc("scope", c.scope)
-                os.setproc("cmd", "docker run " .. c.name)
                 os.setproc(false)
 
-                os.execute("execute /etc/docker/scripts/shell.lua " .. c.path .. " " .. c.id)
+                local scope = os.scope()
+                scope["ROOT"] = c.root
+                scope["PWD"] = "/home/"
+                scope["USER"] = "root"
+                scope["HOSTNAME"] = c.name
+                scope["ALIAS"] = {}
+
+                local ok, msg = pcall(io.popen, "/bin/xterm", "", true, scope)
                 c.status = "stopped"
                 c.pid = nil
+                if not ok then
+                    table.insert(logs[c.id] or {}, "xterm error: " .. tostring(msg))
+                end
             end
 
             c.pid = os.getpid()
@@ -408,19 +418,12 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
         elseif payload == "exec" then
             local c = get_container(args.id)
             if not c or c.status ~= "running" then return nil end
-
-            local result = os.request(c.pid, "exec", args.cmd)
-            return result
+            return os.request(c.pid, "exec", args.cmd)
 
         elseif payload == "ps" then
             local list = {}
             for _, c in pairs(db) do
-                table.insert(list, {
-                    id = c.id,
-                    name = c.name,
-                    status = c.status,
-                    image = c.image,
-                })
+                table.insert(list, { id = c.id, name = c.name, status = c.status, root = c.root })
             end
             return list
 
@@ -428,22 +431,16 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
             local c = get_container(args.id)
             if not c then return false end
             if c.status ~= "running" then return false end
-
-            if c.pid then
-                os.request("1", "sendsig", { pid = c.pid, signal = "15" })
-            end
             c.status = "stopped"
+            if c.pid then pcall(os.request, c.pid, "exit", 0) end
             c.pid = nil
             return true
 
         elseif payload == "kill" then
             local c = get_container(args.id)
             if not c then return false end
-
-            if c.pid then
-                os.request("1", "sendsig", { pid = c.pid, signal = "9" })
-            end
-            c.status = "killed"
+            c.status = "stopped"
+            if c.pid then pcall(os.kill, c.pid) end
             c.pid = nil
             return true
 
@@ -451,8 +448,6 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
             local c = get_container(args.id)
             if not c then return false end
             if c.status == "running" then return false end
-
-            os.remove(c.path)
             db[c.id] = nil
             logs[c.id] = nil
             return true
@@ -460,17 +455,17 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
         elseif payload == "logs" then
             local c = get_container(args.id)
             if not c then return nil end
-
-            local log = logs[c.id]
-            if log then
-                return table.concat(log, "\n")
-            end
-            return ""
+            local out = logs[c.id] or {}
+            local text = ""
+            for _, line in pairs(out) do text = text .. tostring(line) .. "\n" end
+            return text
         end
+
+        return nil
     end
 
-elseif arg[1] ~= nil then
-    print("docker: '" .. arg[1] .. "' is not a docker command.")
-    print("See 'docker help'")
-    os.exit(1)
+else
+    print("docker: '" .. tostring(arg[1]) .. "' is not a docker command")
+    print("Run 'docker help' for usage.")
+    os.exit(2)
 end
