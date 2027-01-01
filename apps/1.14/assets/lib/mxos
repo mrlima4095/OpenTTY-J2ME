@@ -1,0 +1,51 @@
+[ Config ]
+
+name=MobiX
+version=1.0
+description=Java Mobile
+
+api.version=1.14
+api.error=execute 
+
+process.name=mxos
+
+config=
+command=
+
+shell.name=mxos
+shell.args=init
+
+
+[ COMMAND ]
+
+item.label=MobiX
+item.cmd=execute mxos
+
+[ DISPLAY ]
+
+canvas.title=$TITLE
+canvas.content=
+canvas.content.type=
+canvas.content.link=
+canvas.content.style=
+canvas.button=
+canvas.button.cmd=
+canvas.back.label=
+canvas.back=
+canvas.mouse=
+canvas.background=
+canvas.background.type=
+
+quest.title=$TITLE
+quest.label=$LABEL
+quest.key=
+quest.cmd=
+quest.back=
+quest.back.label=
+
+list.title=
+list.content=
+list.back.label=
+list.back=
+list.button=
+
