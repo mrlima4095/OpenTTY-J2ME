@@ -67,7 +67,6 @@ local function trim(s)
 end
 
 local function splitLine(line)
-    -- Prefer '|' delimiter; fall back to comma for legacy entries.
     local sep = string.find(line, "|", 1, true) and "|" or ","
     local out = {}
     local i = 1
@@ -91,8 +90,8 @@ local function ensureDesktop()
     local content = io.read(DESKTOP)
     if not content or content == "" then
         content = table.concat({
-            "Terminal|/bin/xterm||",
-            "Lua Shell|/bin/lua||",
+            "Terminal|xterm||",
+            "Lua Shell|lua||",
             ""
         }, "\n")
         pcall(io.write, content, DESKTOP)
@@ -138,7 +137,7 @@ local function parseDesktop(content)
         end
     end
     if #list == 0 then
-        list[#list + 1] = { name = "Terminal", app = "/bin/xterm", args = "", icon = "" }
+        list[#list + 1] = { name = "Terminal", app = "xterm", args = "", icon = "" }
     end
     return list
 end
@@ -210,26 +209,25 @@ local function launchEntry(entry)
     if not entry then return end
     local cmd = tostring(entry.app or "")
     local a = tostring(entry.args or "")
-    if cmd == "" then return end
+    -- Normalize command path by stripping "/bin/" prefix
+    if cmd:sub(1,5) == "/bin/" then cmd = cmd:sub(6) end
     local cmdline = cmd
     if a ~= "" then cmdline = cmd .. " " .. a end
-
-    -- Screen/interactive apps are started in background so the menu stays responsive.
-    local function task()
-        local ok, err = pcall(os.execute, cmdline)
-        if not ok then
-            pcall(alert, "Launch", "Failed: " .. tostring(err))
-        end
-    end
-    local ok = pcall(java.run, task, "MIDlet-App")
+    local ok, err = pcall(os.execute, cmdline)
     if not ok then
-        local ok2, err = pcall(os.execute, cmdline)
-        if not ok2 then pcall(alert, "Launch", "Failed: " .. tostring(err)) end
+        pcall(alert, "Launch", "Failed: " .. tostring(err))
     end
 end
 
 local function openTerminal()
-    runCommandLine("/bin/xterm")
+    runCommandLine(normalizePath("/bin/xterm"))
+end
+
+local function normalizePath(cmd)
+    if cmd:sub(1,5) == "/bin/" then
+        cmd = cmd:sub(6)
+    end
+    return cmd
 end
 
 local function promptText(title, label, value, cb)
@@ -255,8 +253,7 @@ local function showRun()
         if not ok then graphics.display(appmenu) return end
         value = trim(value)
         if value == "" then graphics.display(appmenu) return end
-        graphics.display(appmenu)
-        runCommandLine(value)
+        runCommandLine(normalizePath(value))
     end)
 end
 
@@ -285,7 +282,6 @@ end
 
 local function deleteApp()
     local name = nil
-    -- try to read selection by asking user to type? easier: show a list of names
     local list = graphics.new("list", "Remove app")
     local del = graphics.new("command", { label = "Remove", type = "ok", priority = 1 })
     local back = graphics.new("command", { label = "Back", type = "back", priority = 2 })
@@ -334,7 +330,7 @@ local function showConfig()
                 end,
                 [cancel] = function() graphics.display(appmenu) end
             })
-            graphics.display(editor)
+            graphics.display(form)
         elseif selected == "Reload" then loadApps(); graphics.display(appmenu)
         elseif selected == "About" then
             alert("App Menu", "OpenTTY App Menu\nDesktop file: /home/.desktop\nFormat: name|command|args|icon", appmenu)
