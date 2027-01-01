@@ -37,8 +37,6 @@ end
 
 pcall(io.mount, io.read("/etc/fstab"))
 
-pcall(os.request, "1", "setsh", require("/bin/sh"))
-
 if io.read("/etc/profile") ~= "" then
     pcall(io.popen, "/etc/profile")
 end
@@ -95,9 +93,6 @@ local function ensureDesktop()
         content = table.concat({
             "Terminal|/bin/xterm||",
             "Lua Shell|/bin/lua||",
-            "Clock|/bin/clock||",
-            "Htop|/bin/htop||",
-            "Lock|/bin/lock||",
             ""
         }, "\n")
         pcall(io.write, content, DESKTOP)
