@@ -8,6 +8,7 @@ return {
         RELEASE = "stable",
     },
     sources_version = "1.17",
+    layout = "legacy",
     packages = {
         "libcore_so",
         "lua",

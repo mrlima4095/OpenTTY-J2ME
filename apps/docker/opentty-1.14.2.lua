@@ -8,14 +8,13 @@ return {
         RELEASE = "stable",
     },
     sources_version = "1.14.2",
+    layout = "legacy",
     packages = {
         "sh_ini",
         "java_ini",
         "yang",
-        "yang_2",
         "fstab",
         "help_txt",
-        "server_py",
     },
     -- Embedded sources.lua for this version (used by docker pull/install).
     sources = [=[

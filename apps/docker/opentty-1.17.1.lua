@@ -8,12 +8,13 @@ return {
         RELEASE = "stable",
     },
     sources_version = "1.17.1",
+    layout = "legacy",
+    xterm = "/lib/legacy/apps/xterm.lua",
     packages = {
         "apps_xterm_lua",
         "apps_yang_lua",
         "apps_sys_uname",
         "apps_net_hostname_lua",
-        "server_py",
     },
     -- Embedded sources.lua for this version (used by docker pull/install).
     sources = [=[

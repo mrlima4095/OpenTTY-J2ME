@@ -23,7 +23,9 @@ Commands:
   help                 Show this help
 
 Image descriptors are fetched from the mirror (/apps/docker/<image>.lua).
-Pulled images are installed under /var/docker/<image>/.
+Pulled images are installed under /var/docker/<image>/. Images with a legacy
+filesystem keep their original layout (no invented /bin, /etc or /lib), and
+images without a Lua xterm only report that they are ready.
 
 docker pkg <id|name> <command> [args]
   Commands: install <pkg...>, remove <pkg...>, download <pkg> [dest],
@@ -185,11 +187,40 @@ local function image_root(name)
     return ROOT_DIR .. name .. "/"
 end
 
+-- Legacy images use the old filesystem layout (/java/..., /home/..., /scripts/...)
+-- and do not have a root /etc. Their pull marker lives at the container root.
+local function is_legacy_root(name, root)
+    local marker = io.read(root .. "docker-image.lua")
+    if marker and marker ~= "" then return true end
+    local img = load_image(name)
+    return type(img) == "table" and img.layout == "legacy"
+end
+
+local function image_xterm(root, name)
+    local img = load_image(name)
+    if type(img) ~= "table" then
+        img = eval_lua(io.read(root .. "etc/docker-image.lua") or io.read(root .. "docker-image.lua") or "")
+    end
+    local path = "/bin/xterm"
+    if type(img) == "table" and type(img.xterm) == "string" and img.xterm ~= "" then
+        path = img.xterm
+    end
+    local full = root .. string.sub(path, 2)
+    local content = io.read(full)
+    if content and content ~= "" then return path end
+    return nil
+end
+
 local function is_pulled(name)
-    local r = io.read(image_root(name) .. "bin/xterm")
+    local root = image_root(name)
+    local r = io.read(root .. "etc/docker-image.lua")
     if r and r ~= "" then return true end
-    local r2 = io.read(image_root(name) .. "bin/init")
-    return r2 and r2 ~= ""
+    local legacy = io.read(root .. "docker-image.lua")
+    if legacy and legacy ~= "" then return true end
+    local r2 = io.read(root .. "bin/xterm")
+    if r2 and r2 ~= "" then return true end
+    local r3 = io.read(root .. "bin/init")
+    return r3 and r3 ~= ""
 end
 
 local function gen_id()
@@ -218,7 +249,8 @@ end
 local function image_env(name)
     local env = {}
     local meta = nil
-    local meta_raw = io.read(image_root(name) .. "etc/docker-image.lua")
+    local root = image_root(name)
+    local meta_raw = io.read(root .. "etc/docker-image.lua") or io.read(root .. "docker-image.lua")
     if meta_raw and meta_raw ~= "" then
         local ok, v = pcall(load, meta_raw)
         if ok and type(v) == "table" then meta = v end
@@ -288,7 +320,8 @@ local function with_container_scope(c, fn)
     env.SHELL = "/bin/sh"
     env.TERM = "vt100"
     local locked = { USER = true, HOME = true, PWD = true, HOSTNAME = true, CONTAINER = true, IMAGE = true, TERM = true }
-    local meta = eval_lua(io.read(c.root .. "etc/docker-image.lua") or "")
+    local meta_raw = io.read(c.root .. "etc/docker-image.lua") or io.read(c.root .. "docker-image.lua") or ""
+    local meta = eval_lua(meta_raw)
     if type(meta) == "table" and type(meta.env) == "table" then
         for k, v in pairs(meta.env) do
             k = tostring(k)
@@ -306,7 +339,8 @@ local function with_container_scope(c, fn)
 end
 
 local function container_meta(root, name)
-    local meta = eval_lua(io.read(root .. "etc/docker-image.lua") or "")
+    local meta_raw = io.read(root .. "etc/docker-image.lua") or io.read(root .. "docker-image.lua") or ""
+    local meta = eval_lua(meta_raw)
     if type(meta) == "table" then return meta end
     local img = load_image(name)
     if type(img) == "table" then return img end
@@ -389,12 +423,15 @@ if arg[1] == "pull" then
     end
 
     local root = image_root(name)
+    local legacy = img.layout == "legacy"
     mkdirp(root)
     mkdirp(root .. "home/")
-    mkdirp(root .. "bin/")
-    mkdirp(root .. "etc/")
-    mkdirp(root .. "lib/")
     mkdirp(root .. "tmp/")
+    if not legacy then
+        mkdirp(root .. "bin/")
+        mkdirp(root .. "etc/")
+        mkdirp(root .. "lib/")
+    end
 
     local db_version = img.sources_version or img.version or sources.version
     if not db_version then
@@ -402,10 +439,13 @@ if arg[1] == "pull" then
         os.exit(2)
     end
 
-    -- default image config
-    io.write(name, root .. "etc/hostname")
-    if type(img.sources) == "string" and img.sources ~= "" then
-        io.write(img.sources, root .. "etc/sources")
+    -- Legacy images keep their original filesystem layout: only package here
+    -- paths create directories, and no root /etc is injected.
+    if not legacy then
+        io.write(name, root .. "etc/hostname")
+        if type(img.sources) == "string" and img.sources ~= "" then
+            io.write(img.sources, root .. "etc/sources")
+        end
     end
     -- Persist image metadata/env so the container daemon can apply it.
     local function q(s)
@@ -432,23 +472,27 @@ if arg[1] == "pull" then
     local meta = "return {\n"
     meta = meta .. "    name = " .. q(img.name or name) .. ",\n"
     meta = meta .. "    version = " .. q(img.version or "") .. ",\n"
+    if img.layout then meta = meta .. "    layout = " .. q(img.layout) .. ",\n" end
+    if img.xterm then meta = meta .. "    xterm = " .. q(img.xterm) .. ",\n" end
     meta = meta .. "    env = {\n"
     for k, v in pairs(img_env) do
         meta = meta .. "        [" .. q(k) .. "] = " .. q(v) .. ",\n"
     end
     meta = meta .. "    }\n}\n"
-    io.write(meta, root .. "etc/docker-image.lua")
+    io.write(meta, legacy and (root .. "docker-image.lua") or (root .. "etc/docker-image.lua"))
 
-    local osr = "PRETTY_NAME=\"OpenTTY " .. tostring(img_env["VERSION"] or img.version or "") .. " (" .. tostring(img_env["PATCH"] or img.patch or "") .. ")\"\n"
-    osr = osr .. "NAME=\"OpenTTY\"\n"
-    osr = osr .. "VERSION_ID=\"" .. tostring(img_env["VERSION"] or img.version or "") .. "\"\n"
-    osr = osr .. "VERSION=\"" .. tostring(img_env["VERSION"] or img.version or "") .. " (" .. tostring(img_env["PATCH"] or img.patch or "") .. ")\"\n"
-    osr = osr .. "VERSION_CODENAME=\"" .. tostring(img_env["PATCH"] or img.patch or "") .. "\"\n"
-    osr = osr .. "IMAGE_ID=\"" .. tostring(img.name or name) .. "\"\n"
-    osr = osr .. "HOME_URL=\"http://opentty.fun/\"\n"
-    io.write(osr, root .. "etc/os-release")
-    if not io.read(root .. "etc/motd") then
-        io.write("Welcome to OpenTTY $VERSION ($PATCH)\n", root .. "etc/motd")
+    if not legacy then
+        local osr = "PRETTY_NAME=\"OpenTTY " .. tostring(img_env["VERSION"] or img.version or "") .. " (" .. tostring(img_env["PATCH"] or img.patch or "") .. ")\"\n"
+        osr = osr .. "NAME=\"OpenTTY\"\n"
+        osr = osr .. "VERSION_ID=\"" .. tostring(img_env["VERSION"] or img.version or "") .. "\"\n"
+        osr = osr .. "VERSION=\"" .. tostring(img_env["VERSION"] or img.version or "") .. " (" .. tostring(img_env["PATCH"] or img.patch or "") .. ")\"\n"
+        osr = osr .. "VERSION_CODENAME=\"" .. tostring(img_env["PATCH"] or img.patch or "") .. "\"\n"
+        osr = osr .. "IMAGE_ID=\"" .. tostring(img.name or name) .. "\"\n"
+        osr = osr .. "HOME_URL=\"http://opentty.fun/\"\n"
+        io.write(osr, root .. "etc/os-release")
+        if not io.read(root .. "etc/motd") then
+            io.write("Welcome to OpenTTY $VERSION ($PATCH)\n", root .. "etc/motd")
+        end
     end
 
     local pkgs = img.packages or {}
@@ -496,13 +540,20 @@ elseif arg[1] == "connect" then
         print("docker: failed to register container")
         os.exit(1)
     end
-    local started = os.request(daemon, "start", { id = id, xterm = true })
+    local xterm_path = image_xterm(root, name)
+    local start_args = { id = id, xterm = xterm_path ~= nil }
+    if xterm_path then start_args.xterm_path = xterm_path end
+    local started = os.request(daemon, "start", start_args)
     request_error(started)
     if started == false or started == nil then
         print("docker: failed to start container " .. id)
         os.exit(1)
     end
-    print("docker: connected to " .. name .. " (" .. id .. ")")
+    if xterm_path then
+        print("docker: connected to " .. name .. " (" .. id .. ")")
+    else
+        print(":: image " .. name .. " ready at " .. root .. " (no Lua xterm in this version; use docker exec " .. id .. " <cmd>)")
+    end
 
 elseif arg[1] == "start" then
     if not arg[2] then
@@ -760,6 +811,9 @@ elseif arg[1] == "pkg" then
             end
             print(":: downloaded " .. pkg_name .. " to " .. dest)
         elseif cmd == "update" then
+            if is_legacy_root(name, root) then
+                print(":: package database uses embedded sources for OpenTTY " .. tostring(db_version) .. " (legacy filesystem)")
+            else
             local url = server .. "/apps/" .. db_version .. "/sources.lua"
             local ok, body = pcall(socket.http.get, url)
             if not ok or bad_image_body(body) then
@@ -772,11 +826,15 @@ elseif arg[1] == "pkg" then
                 os.exit(1)
             end
             print(":: package database updated")
+            end
         elseif cmd == "switch" then
             if not arg[4] then
                 print(":: usage: docker pkg " .. target .. " switch <version>")
                 os.exit(2)
             end
+            if is_legacy_root(name, root) then
+                print(":: package database uses embedded sources for OpenTTY " .. tostring(db_version) .. " (legacy filesystem)")
+            else
             local url = server .. "/apps/" .. arg[4] .. "/sources.lua"
             local ok, body = pcall(socket.http.get, url)
             if not ok or bad_image_body(body) then
@@ -789,6 +847,7 @@ elseif arg[1] == "pkg" then
                 os.exit(1)
             end
             print(":: package database switched to version " .. arg[4])
+            end
         elseif cmd == "list" then
             local listed = mirror
             if arg[4] == "riscv" or arg[4] == "canvas" then
@@ -919,9 +978,10 @@ elseif arg[1] == "--deamon" or arg[1] == "--daemon" then
                 -- java.run shares this Lua process/PID with conteinerd, so do not
                 -- call os.setproc("name", ...) here: it would rename conteinerd and
                 -- hide it from os.getpid("conteinerd") / docker ps.
+                local xterm_path = data.xterm_path or "/bin/xterm"
                 local function run_container()
                     container_scope(c)
-                    local ok, msg = pcall(io.popen, "/bin/xterm", "", true)
+                    local ok, msg = pcall(io.popen, xterm_path, "", true)
                     if not ok then
                         table.insert(logs[c.id] or {}, "xterm error: " .. tostring(msg))
                         c.status = "stopped"
