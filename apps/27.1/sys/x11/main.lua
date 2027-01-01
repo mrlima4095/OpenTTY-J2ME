@@ -1,7 +1,9 @@
 #!/bin/lua
 
-local version = "0.7"
+local version = "0.8"
 local release_date = "2026-09-01"
+
+local legacy = require("legacy")
 
 os.setproc("name", "x11")
 os.setproc("version", version)
@@ -20,52 +22,43 @@ local function num(value, fallback)
     return fallback
 end
 
-local function expand(conf)
-    local out = {}
-    for k, v in pairs(conf) do
-        if type(k) == "string" then out[k] = string.env(tostring(v)) end
-    end
-    return out
-end
-
-local function loadconf(file)
-    local handle = io.open(os.join(file))
-    if handle then
-        return expand(table.decode(io.read(handle)))
-    end
-    print("x11: " .. file .. ": not found")
-    return nil
-end
-
-local function source(target, inline)
-    if target == nil then
-        print("x11: missing file")
-        return nil
-    elseif target == "-e" then
-        if inline then return expand(table.decode(inline)) end
-        print("x11: missing inline content after -e")
-        return nil
-    end
-    return loadconf(target)
-end
-
 local function xterm()
     local prev = graphics.db["xterm"]
     if prev then graphics.display(prev) end
 end
 
 local function runCommand(cmd)
-    if not cmd then return end
-    local steps = string.split(cmd, ";")
-    for i = 1, #steps do
-        local step = string.trim(steps[i])
-        if step ~= "" then
-            if string.startswith(step, "execute ") then
-                step = string.trim(string.sub(step, string.len("execute ")))
-            end
-            pcall(os.execute, step)
-        end
+    return legacy.run(cmd)
+end
+
+-- Load legacy INI screen content: `-e <text>`, a /java/... or RMS path, or raw
+-- inline INI text (the old `xserver` passed getcontent(argument) directly).
+local function source(target, parts, start)
+    if target == nil then
+        print("x11: missing file")
+        return nil
     end
+    if target == "-e" then
+        local inline_parts = {}
+        for i = start or 2, #(parts or {}) do
+            inline_parts[#inline_parts + 1] = tostring(parts[i])
+        end
+        local inline = table.concat(inline_parts, " ")
+        if inline == "" then
+            print("x11: missing inline content after -e")
+            return nil
+        end
+        return legacy.decode(inline)
+    end
+    local path = legacy.path(target)
+    if legacy.file_exists(path) then
+        return legacy.source(target)
+    end
+    if string.find(target, "=", 1, true) then
+        return legacy.decode(target)
+    end
+    print("x11: " .. target .. ": not found")
+    return nil
 end
 
 local function buildScreen(conf)
@@ -157,9 +150,9 @@ local function buildList(conf)
     end
 
     if conf["list.source"] then
-        local src = io.read(os.join(conf["list.source"]))
+        local src = io.read(legacy.path(conf["list.source"]))
         if src and string.trim(src) ~= "" then
-            local lines = string.split(string.env(src), "\n")
+            local lines = string.split(legacy.expand(src), "\n")
             for i = 1, #lines do
                 local line = string.trim(lines[i])
                 if line ~= "" then
@@ -191,6 +184,7 @@ local function buildList(conf)
                 runCommand(cmd)
             else
                 warn(selected)
+                runCommand("log add warn An error occurred, '" .. selected .. "' not found")
             end
         end
         os.exit(0)
@@ -226,7 +220,7 @@ local function buildQuest(conf)
 
     local function done(value)
         if value and string.trim(value) ~= "" then
-            pcall(os.setenv, conf["quest.key"], string.env(value))
+            legacy.setenv(conf["quest.key"], value)
             xterm()
             runCommand(conf["quest.cmd"])
         end
@@ -257,7 +251,7 @@ local function buildEdit(conf)
     end
     local content = conf["edit.content"] or ""
     if conf["edit.source"] then
-        local src = io.read(os.join(conf["edit.source"]))
+        local src = io.read(legacy.path(conf["edit.source"]))
         if src then content = src end
     end
     local box = graphics.new("edit", conf["edit.title"] or "OpenTTY", content)
@@ -267,7 +261,7 @@ local function buildEdit(conf)
 
     local function save(text)
         if text and string.trim(text) ~= "" then
-            pcall(os.setenv, conf["edit.key"], string.env(text))
+            legacy.setenv(conf["edit.key"], text)
             xterm()
             runCommand(conf["edit.cmd"])
         end
@@ -315,6 +309,45 @@ local function gauge(text)
     graphics.display(screen)
 end
 
+-- Basic legacy canvas screen ([ DISPLAY ] canvas.* keys from 1.14-1.16).
+-- Renders the title and content lines on graphics.canvas and exposes the
+-- legacy button/back commands as LCDUI commands.
+local function buildCanvas(conf)
+    if not conf then return end
+    if graphics.canvas == nil then
+        print("x11: canvas: not available in this build")
+        return
+    end
+    local c = graphics.canvas.new({ title = conf["canvas.title"] or "OpenTTY" })
+    c:clear()
+    local y = 10
+    if conf["canvas.content"] then
+        local lines = string.split(conf["canvas.content"], "\n")
+        for i = 1, #lines do
+            c:text(lines[i], 10, y)
+            y = y + 16
+        end
+    end
+
+    c:command(conf["canvas.back.label"] or "Back", "back", 1, function()
+        if conf["canvas.back"] then runCommand(conf["canvas.back"]) end
+        xterm()
+        os.exit(0)
+    end)
+    if conf["canvas.button"] then
+        c:command(conf["canvas.button"], "screen", 2, function()
+            if conf["canvas.button.cmd"] then runCommand(conf["canvas.button.cmd"]) end
+            xterm()
+            os.exit(0)
+        end)
+    end
+    c:command("Switch to...", "screen", 2, function()
+        graphics.taskmngr()
+    end)
+    os.setproc("screen", c)
+    c:display()
+end
+
 local function banner()
     local previous = graphics.getCurrent()
     local screen = graphics.new("screen", "OpenTTY X.Org")
@@ -328,19 +361,27 @@ local function banner()
     graphics.display(screen)
 end
 
+local function source_args(start)
+    local parts = {}
+    for i = start, #arg do
+        parts[i] = arg[i] ~= nil and tostring(arg[i]) or ""
+    end
+    return source(parts[start], parts, start + 1)
+end
+
 local what = arg[1]
 if what == "make" or what == "screen" then
-    buildScreen(source(arg[2], arg[3]))
+    buildScreen(source_args(2))
 elseif what == "list" then
-    buildList(source(arg[2], arg[3]))
+    buildList(source_args(2))
 elseif what == "quest" then
-    buildQuest(source(arg[2], arg[3]))
+    buildQuest(source_args(2))
 elseif what == "edit" then
-    buildEdit(source(arg[2], arg[3]))
+    buildEdit(source_args(2))
 elseif what == "item" then
-    buildItem(source(arg[2], arg[3]))
+    buildItem(source_args(2))
 elseif what == "canvas" then
-    print("x11: canvas: not available in this build")
+    buildCanvas(source_args(2))
 elseif what == "version" then
     print("X Server " .. version)
 elseif what == "title" then
