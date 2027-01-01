@@ -8,9 +8,9 @@ local function setdefault(k, v)
     if os.getenv(k) == nil then os.setenv(k, v) end
 end
 
-setdefault("PATCH", "RISC-V Revival")
-setdefault("VERSION", getAppProperty("MIDlet-Version") or "27.1")
-setdefault("RELEASE", "beta")
+setdefault("PATCH", "New Nexus")
+setdefault("VERSION", "27.1")
+setdefault("RELEASE", "stable")
 setdefault("SHELL", "/bin/sh")
 setdefault("PATH", "/bin")
 
