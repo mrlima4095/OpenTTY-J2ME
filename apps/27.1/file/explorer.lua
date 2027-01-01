@@ -8,7 +8,6 @@
 -- without starting the UI (used by the host-side tests).
 
 local ROOT_TITLE = "Explorer"
-local ROOTS = { "bin", "boot", "dev", "etc", "home", "lib", "mnt", "proc", "tmp" }
 
 local cwd = "/"
 local screen = nil
@@ -335,8 +334,14 @@ populate = function(dir)
 
     if cwd == "/" then
         graphics.SetTitle(screen, ROOT_TITLE)
-        for i = 1, #ROOTS do
-            graphics.append(screen, ROOTS[i] .. "/")
+        local names = collectNames("/")
+        for i = 1, #names do
+            local name = names[i]
+            local full = join("/", name)
+            if string.sub(name, -1) ~= "/" and isDirectory(full) then
+                name = name .. "/"
+            end
+            graphics.append(screen, name)
         end
         return
     end
@@ -575,7 +580,7 @@ end
 
 local function createEntry(wantFolder)
     local action = wantFolder and "New folder" or "New file"
-    if cwd == "/" or cwd == "" then
+    if cwd == "" then
         showMessage(action, "Open a folder first.")
         return
     end
