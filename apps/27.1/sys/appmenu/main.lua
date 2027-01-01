@@ -333,7 +333,8 @@ local function showConfig()
             graphics.display(editor)
         elseif selected == "Reload" then loadApps(); graphics.display(appmenu)
         elseif selected == "About" then
-            alert("App Menu", "OpenTTY App Menu\nDesktop file: /home/.desktop\nFormat: name|command|args|icon", appmenu)
+            local version = os.getenv("VERSION") or "27.1"
+            alert("App Menu", "App Menu for " .. version .. "\nCopyright (C) 2027 - Mr Lima\nDesktop file: /home/.desktop\nFormat: name|command|args|icon", appmenu)
         else
             graphics.display(appmenu)
         end
