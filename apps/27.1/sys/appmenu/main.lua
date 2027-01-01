@@ -49,7 +49,7 @@ if not scope["USER"] then scope["USER"] = (java and java.midlet and java.midlet.
 
 pcall(os.setproc, "name", "appmenu")
 
-local appmenu = graphics.new("list", "OpenTTY " .. (os.getenv("VERSION") or ""))
+local appmenu = graphics.new("list", "Applications")
 local cmdLaunch = graphics.new("command", { label = "Launch", type = "ok", priority = 1 })
 local cmdRun = graphics.new("command", { label = "Run", type = "screen", priority = 2 })
 local cmdTerminal = graphics.new("command", { label = "Terminal", type = "screen", priority = 3 })
@@ -159,8 +159,13 @@ local function loadIcon(path)
     return nil
 end
 
-local function alert(title, msg)
-    pcall(graphics.display, graphics.new("alert", tostring(title), tostring(msg)))
+local function alert(title, msg, next_screen)
+    local alert_obj = graphics.new("alert", tostring(title), tostring(msg))
+    if next_screen then
+        pcall(graphics.display, alert_obj, next_screen)
+    else
+        pcall(graphics.display, alert_obj)
+    end
 end
 
 local function loadApps()
@@ -314,27 +319,25 @@ local function showConfig()
         elseif selected == "Remove app" then deleteApp()
         elseif selected == "Open .desktop" then
             local content = io.read(DESKTOP) or ""
-            local form = graphics.new("screen", ".desktop")
-            local tf = graphics.new("field", { label = "Entries", value = content, length = 4096, mode = "any" })
+            local editor = graphics.new("edit", ".desktop")
+            graphics.SetText(editor, content)
             local save = graphics.new("command", { label = "Save", type = "ok", priority = 1 })
             local cancel = graphics.new("command", { label = "Cancel", type = "back", priority = 2 })
-            graphics.append(form, tf)
-            graphics.addCommand(form, save)
-            graphics.addCommand(form, cancel)
-            graphics.handler(form, {
-                [save] = function(v)
-                    if v == nil or v == "" then v = graphics.GetText(tf) end
-                    pcall(io.write, tostring(v or ""), DESKTOP)
+            graphics.addCommand(editor, save)
+            graphics.addCommand(editor, cancel)
+            graphics.handler(editor, {
+                [save] = function()
+                    local text = graphics.GetText(editor)
+                    pcall(io.write, tostring(text or ""), DESKTOP)
                     loadApps()
                     graphics.display(appmenu)
                 end,
                 [cancel] = function() graphics.display(appmenu) end
             })
-            graphics.display(form)
+            graphics.display(editor)
         elseif selected == "Reload" then loadApps(); graphics.display(appmenu)
         elseif selected == "About" then
-            alert("App Menu", "OpenTTY App Menu\nDesktop file: /home/.desktop\nFormat: name|command|args|icon")
-            graphics.display(appmenu)
+            alert("App Menu", "OpenTTY App Menu\nDesktop file: /home/.desktop\nFormat: name|command|args|icon", appmenu)
         else
             graphics.display(appmenu)
         end
