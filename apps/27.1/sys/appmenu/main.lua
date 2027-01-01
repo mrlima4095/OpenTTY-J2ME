@@ -330,7 +330,7 @@ local function showConfig()
                 end,
                 [cancel] = function() graphics.display(appmenu) end
             })
-            graphics.display(form)
+            graphics.display(editor)
         elseif selected == "Reload" then loadApps(); graphics.display(appmenu)
         elseif selected == "About" then
             alert("App Menu", "OpenTTY App Menu\nDesktop file: /home/.desktop\nFormat: name|command|args|icon", appmenu)
