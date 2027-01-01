@@ -4511,7 +4511,7 @@ public class Lua {
                 else if (mainCommand.indexOf('/') < 0 && !mainCommand.equals(".") && (program = midlet.findProgram(mainCommand, father)) != null && (in = open(program, father)) != null) {
                     status = ((Integer) popen(program, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue();
                 }
-                else if ((in = open("/bin/" + mainCommand, father)) != null) { status = ((Integer) popen("/bin/" + mainCommand, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue(); }
+                else if (!mainCommand.equals(".") && (in = open("/bin/" + mainCommand, father)) != null) { status = ((Integer) popen("/bin/" + mainCommand, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue(); }
                 else if (mainCommand.equals(".")) {
                     if (cmdArgs.length == 0) { }
                     else if ((in = open(midlet.joinpath(cmdArgs[0], father), father)) != null) {
@@ -4986,8 +4986,28 @@ public class Lua {
                     Process pp = (Process) midlet.sys.get(pparts[0]);
                     if (pp == null) { return new Double(127); }
                     if (id != 0 && pp.uid != id) { return new Double(13); }
-                    father.put("PWD", target.endsWith("/") ? target : target + "/");
-                    return new Double(0);
+                    if (pparts.length == 1) {
+                        father.put("PWD", "/proc/" + pparts[0] + "/");
+                        return new Double(0);
+                    }
+                    if (pparts.length == 2 && pparts[1].equals("fd")) {
+                        father.put("PWD", "/proc/" + pparts[0] + "/fd/");
+                        return new Double(0);
+                    }
+                    if (pparts.length == 2) {
+                        Vector f = midlet.procDirEntries(pparts[0], id);
+                        for (int pi = 0; pi < f.size(); pi++) {
+                            String n = (String) f.elementAt(pi);
+                            if (n.endsWith("/")) { n = n.substring(0, n.length() - 1); }
+                            if (pparts[1].equals(n)) { return new Double(20); }
+                        }
+                    }
+                    if (pparts.length == 3 && pparts[1].equals("fd")) {
+                        Vector f = midlet.procDirEntries(pparts[0] + "/fd", id);
+                        for (int pi = 0; pi < f.size(); pi++) { if (pparts[2].equals(f.elementAt(pi))) { return new Double(20); } }
+                        return new Double(127);
+                    }
+                    return new Double(127);
                 }
 
                 String chk = midlet.redirect(midlet.solvepath(target, father));

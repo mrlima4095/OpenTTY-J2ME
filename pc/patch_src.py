@@ -154,11 +154,15 @@ def fix_exec_dot_shadow(path):
     # On the desktop, "/bin/." resolves as the bin *directory* (an empty
     # stream), so the "/bin/<main>" branch swallows a "." command before the
     # source-branch below can run the file. Keep "." out of that branch.
-    patch_file(path, [(
-        "else if ((in = open(\"/bin/\" + mainCommand, father)) != null) { status = ((Integer) popen(\"/bin/\" + mainCommand, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue(); }",
-        "else if (!mainCommand.equals(\".\") && (in = open(\"/bin/\" + mainCommand, father)) != null) { status = ((Integer) popen(\"/bin/\" + mainCommand, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue(); }",
-        "exec-dot-shadow",
-    )])
+    with open(path, "r", encoding="utf-8") as f:
+        text = f.read()
+    old = "else if ((in = open(\"/bin/\" + mainCommand, father)) != null) { status = ((Integer) popen(\"/bin/\" + mainCommand, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue(); }"
+    new = "else if (!mainCommand.equals(\".\") && (in = open(\"/bin/\" + mainCommand, father)) != null) { status = ((Integer) popen(\"/bin/\" + mainCommand, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue(); }"
+    if new in text:
+        return
+    assert old in text, "%s: pattern not found: exec-dot-shadow" % path
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text.replace(old, new, 1))
 
 
 open_ = SRC + "/OpenTTY.java"
