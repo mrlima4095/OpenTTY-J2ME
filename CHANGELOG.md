@@ -3,6 +3,9 @@ Copyright (C) 2027 - Mr. Lima
 
 ---
 
+LTS Edition
+End of support scheduled for July 2028
+
 [ General ]
 
 - Environment variables now live in `scope.ENV` instead of the global `midlet.attributes`; every child scope clones its own `ENV`, so containers and chrooted processes inherit derived envs without leaking back to the host
