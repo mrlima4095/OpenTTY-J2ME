@@ -13,7 +13,7 @@ if arg[1] then
     end
 end
 
-for k,v in pairs({ ["PATCH"] = "RISC-V Revival", ["VERSION"] = getAppProperty("MIDlet-Version"), ["RELEASE"] = "beta", ["SHELL"] = "/bin/sh", ["PATH"] = "/bin" }) do if os.getenv(k) == nil then os.setenv(k, v) end end
+for k,v in pairs({ ["PATCH"] = "New Nexus", ["VERSION"] = "27.1", ["RELEASE"] = "stable", ["SHELL"] = "/bin/sh", ["PATH"] = "/bin" }) do if os.getenv(k) == nil then os.setenv(k, v) end end
 for k,v in pairs({ ["TYPE"] = "platform", ["CONFIG"] = "configuration", ["PROFILE"] = "profiles", ["LOCALE"] = "locale" }) do local cur = os.getenv(k); if cur == nil or cur == "" then os.setenv(k, getAppProperty("/microedition." .. v)) end end
 
 io.mount(io.read("/etc/fstab"))
