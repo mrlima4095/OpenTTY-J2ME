@@ -1,0 +1,58 @@
+return {
+    name = "opentty-1.9",
+    version = "1.9",
+    description = "OpenTTY 1.9 container image",
+    env = {
+        VERSION = "1.9",
+        PATCH = "Legacy",
+        RELEASE = "stable",
+    },
+    sources_version = "1.9",
+    packages = {
+        "sh_ini",
+        "java_ini",
+        "yang",
+        "yang_2",
+        "fstab",
+        "help_txt",
+        "server_py",
+    },
+    -- Embedded sources.lua for this version (used by docker pull/install).
+    sources = [=[
+return {
+    version = "1.9",
+    mirror = {
+        ["armitage"] = { remote = "assets/lib/armitage", here = "/home/armitage", description = "Armitage - OpenTTY Exploits" },
+        ["debug_sh"] = { remote = "src/scripts/debug.sh", here = "/scripts/debug.sh", description = "Legacy src resource (scripts/debug.sh)" },
+        ["debuggers"] = { remote = "assets/lib/debuggers", here = "/home/debuggers", description = "JBenchmark - Debuggers" },
+        ["filesme"] = { remote = "assets/lib/filesme", here = "/home/filesme", description = "FilesME - Assets & Files" },
+        ["forge"] = { remote = "assets/lib/forge", here = "/home/forge", description = "Forge - Mod Editor" },
+        ["fsdevice"] = { remote = "assets/lib/fsdevice", here = "/home/fsdevice", description = "DeviceFS - API for FileSystems" },
+        ["fstab"] = { remote = "src/java/bin/fstab", here = "/java/bin/fstab", description = "" },
+        ["hello_sh"] = { remote = "src/scripts/hello.sh", here = "/scripts/hello.sh", description = "Legacy src resource (scripts/hello.sh)" },
+        ["help_txt"] = { remote = "src/java/help.txt", here = "/java/help.txt", description = "Legacy src resource (java/help.txt)" },
+        ["icon_png"] = { remote = "src/java/bin/icon.png", here = "/java/bin/icon.png", description = "" },
+        ["jauth2"] = { remote = "assets/lib/jauth2", here = "/home/jauth2", description = "JAuth2 - Advanced Perms" },
+        ["java_ini"] = { remote = "src/java/bin/java", here = "/java/bin/java", description = "Java" },
+        ["jbuntu"] = { remote = "assets/lib/jbuntu", here = "/home/jbuntu", description = "JBuntu - Desktop for OpenTTY" },
+        ["modme"] = { remote = "assets/lib/modme", here = "/home/modme", description = "LoaderME - Alt Interface" },
+        ["netkit"] = { remote = "src/java/lib/netkit", here = "/java/lib/netkit", description = "NetKit - Network Center" },
+        ["pastebin"] = { remote = "assets/lib/pastebin", here = "/home/pastebin", description = "PasteBin - Paste Client" },
+        ["resources_txt"] = { remote = "src/java/resources.txt", here = "/java/resources.txt", description = "Legacy src resource (java/resources.txt)" },
+        ["restore_sh"] = { remote = "src/scripts/restore.sh", here = "/scripts/restore.sh", description = "Legacy src resource (scripts/restore.sh)" },
+        ["sdkme"] = { remote = "assets/lib/sdkme", here = "/home/sdkme", description = "SmartME - OpenTTY Toolkit" },
+        ["server_py"] = { remote = "server.py", here = "/server.py", description = "Legacy PackJ mirror server (Python)" },
+        ["settings"] = { remote = "src/java/lib/settings", here = "/java/lib/settings", description = "Settings - Config. Menu" },
+        ["sh2me"] = { remote = "assets/lib/sh2me", here = "/home/sh2me", description = "ImmersiveShell - My Project" },
+        ["sh_ini"] = { remote = "src/java/bin/sh", here = "/java/bin/sh", description = "Shell - OpenTTY MIDlet" },
+        ["ssh"] = { remote = "assets/lib/ssh", here = "/home/ssh", description = "OpenSSH - Secure-Shell for J2ME" },
+        ["sync"] = { remote = "assets/lib/sync", here = "/home/sync", description = "Sync - Update Checker" },
+        ["viaversion"] = { remote = "assets/lib/viaversion", here = "/home/viaversion", description = "ViaVersion - Charges OpenTTY API" },
+        ["xorg_client"] = { remote = "assets/lib/xorg-client", here = "/home/xorg-client", description = "X.Org" },
+        ["yang"] = { remote = "src/java/lib/yang", here = "/java/lib/yang", description = "PackJ - OpenTTY Package Manager" },
+        ["yang_2"] = { remote = "assets/lib/yang", here = "/home/yang", description = "PackJ - OpenTTY Package Manager" },
+        ["yang_proxy"] = { remote = "assets/lib/yang-proxy", here = "/home/yang-proxy", description = "PackJ - OpenTTY Package Manager" },
+    }
+}
+]=],
+}
