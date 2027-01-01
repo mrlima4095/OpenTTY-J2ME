@@ -76,6 +76,8 @@ return {
         ["lock"] = { remote = "sys/lock.lua", here = "/bin/lock", description = "Password lock screen for OpenTTY" },
         ["log"] = { remote = "sys/smile/logs.lua", here = "/bin/log", description = "MIDlet Logs" },
         ["luarocks"] = { remote = "sys/luarocks.lua", here = "/bin/luarocks", description = "Lua package manager (rocks)" },
+        ["mail"] = { remote = "sys/mail.lua", here = "/bin/mail", description = "Read and send mail" },
+        ["sendmail"] = { remote = "sys/sendmail.lua", here = "/bin/sendmail", description = "Send mail to local mailbox" },
         ["man"] = { remote = "sys/man.lua", here = "/bin/man", description = "Application manual pages" },
         ["memelf"] = { remote = "sys/memelf.lua", here = "/bin/memelf", description = "Set the max RAM of the ELF emulator (KB)" },
         ["matrix"] = { remote = "games/matrix.lua", here = "/bin/matrix", canvas = true, description = "Digital rain screensaver" },
