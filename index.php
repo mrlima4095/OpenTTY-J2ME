@@ -312,7 +312,7 @@ else {
           <div class="terminal-body p-3" style="min-height: 260px; background:#0b0e12;">
             <pre style="background: transparent; border: none; color:#bbd4ff; margin:0; font-size:0.8rem;">
 <span style="color:#2dd4bf;">$</span> uname -a
-Nokia 6233 (OpenTTY 1.18.1) main/mod 2026-1.18.1-03x27 - CLDC-1.1 MIDP-2.0
+OpenTTY Nokia 6233 27.1 #1 2027-27.1-05x07 riscv32
 
 <span style="color:#2dd4bf;">$</span> ./hello.elf
 Hello from RISC-V ELF on J2ME!
@@ -568,13 +568,13 @@ PID  PROCESS
         <h6 class="fw-semibold">Community</h6>
         <ul class="list-unstyled footer-links small">
           <li class="mb-1"><i class="bi bi-discord me-1"></i> Discord / IRC</li>
-          <li class="mb-1"><i class="bi bi-envelope"></i> open@syst3m.xyz</li>
-          <li><span class="text-muted">Build: 2026-1.18.1-03x27</span></li>
+          <li class="mb-1"><i class="bi bi-envelope"></i> fetuber@opentty.fun</li>
+          <li><span class="text-muted">Build: 2027-27.1-05x04</span></li>
         </ul>
       </div>
     </div>
     <div class="text-center text-secondary small pt-4 mt-3 border-top border-secondary border-opacity-25">
-      &copy; 2026 OpenTTY contributors — made for J2ME, inspired by Unix & retro computing.
+      &copy; 2027 OpenTTY contributors — made for J2ME, inspired by Unix & retro computing.
     </div>
   </div>
 </footer>

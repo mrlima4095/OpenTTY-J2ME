@@ -1,5 +1,5 @@
 OpenTTY Java Edition
-Copyright (C) 2026 - Mr. Lima
+Copyright (C) 2027 - Mr. Lima
 
 ---
 

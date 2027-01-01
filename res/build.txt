@@ -271,3 +271,4 @@
 [2026-27.1-05x01]	RV32F/D floating-point emulation (-fp) and %f/%e/%g printf formatting in the ELF emulator
 [2026-27.1-05x02]	Richer /proc/<pid> entries (environ, cwd, exe, fd/, io, limits, statm, uptime, loadavg)
 [2026-27.1-05x03]	PATH-based command lookup in exec + fix cd into /proc/<pid>/fd (block cd into proc files)
+[2027-27.1-05x04]	New Year

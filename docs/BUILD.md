@@ -154,7 +154,7 @@ gets a unique number that increments globally across all versions.
 
 | Field | Example | Description |
 |-------|---------|-------------|
-| `YEAR` | `2026` | Year of the build |
+| `YEAR` | `2027` | Year of the build |
 | `VERSION` | `27.1` | MIDlet version at the time |
 | `NN` | `05` | Block number (increments when `MM` wraps past 99) |
 | `MM` | `01` | Build number within the block (1–99, no `00`) |

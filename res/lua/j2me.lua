@@ -479,7 +479,7 @@ java = {
         --[=[MIDlet Default User Name]=]
         username = "myuser",
         --[=[OpenTTY Build Code]=]
-        build = "2026-1.17-03x08",
+        build = "2027-27.1-05x04",
         --[=[Whether this build is the lite ELF interpreter]=]
         lite = false,
         --[=[Returns MIDlet uptime's]=]

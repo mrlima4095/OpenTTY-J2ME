@@ -21,9 +21,8 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public Object shell = null;
     // |
     public Hashtable fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable();
-    { globals.put("ENV", new Hashtable()); }
     // |
-    public String username = loadRMS("OpenRMS", 1), build = "2026-27.1-05x03", chroot = "";
+    public String username = loadRMS("OpenRMS", 1), build = "2027-27.1-05x04", chroot = "";
     public static String passwd() { return loadRMS("OpenRMS", 2); }
     public static boolean passwd(String query) { return query != null && String.valueOf(query.hashCode()).equals(loadRMS("OpenRMS", 2)); }
     //
@@ -255,7 +254,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             for (int i = 1; i < parts.length; i++) { args.put(new Double(i), parts[i]); }
             String r = (root == null || root.length() == 0) ? "/" : root;
             chroot = r.equals("/") ? "" : r;
-            globals.put("PWD", "/home/"); globals.put("USER", "root"); globals.put("ROOT", r); globals.put("ALIAS", new Hashtable()); userID.put(username, new Integer(1000));
+            globals.put("ENV", new Hashtable()); globals.put("PWD", "/home/"); globals.put("USER", "root"); globals.put("ROOT", r); globals.put("ALIAS", new Hashtable()); userID.put(username, new Integer(1000));
 
             Process proc = new Process(this, "init", program, "root", 0, "1", new StringBuffer(), globals);
 
