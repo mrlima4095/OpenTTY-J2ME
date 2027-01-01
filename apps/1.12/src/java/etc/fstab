@@ -1,0 +1,12 @@
+# OpenTTY Filesystem CONFIG
+# Classpath Virtual Disk mount
+#
+# fstab: 1.11
+
+/
+/java
+/java/bin
+/java/etc
+/java/lib
+/java/sounds
+/scripts
