@@ -1,4 +1,4 @@
--- Task manager (without modifying OpenTTY.java)
+-- Task manager (uso sem modificar OpenTTY.java)
 local function split(text, sep)
     if not text then return {} end
     sep = sep or "\n"

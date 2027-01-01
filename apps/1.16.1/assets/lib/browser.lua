@@ -26,6 +26,7 @@ function browser.render(raw)
     local pos = 1
     local len = string.len(raw)
 
+    -- Helper to extract a tag and its simple content without regex
     local function parseTag(text, startPos)
         local s = string.find(text, "<", startPos, true)
         if s ~= startPos then return nil end -- tag deve começar exatamente em startPos
@@ -59,6 +60,7 @@ function browser.render(raw)
         return tagName, attr, content, closeStart + string.len(closeTag)
     end
 
+    -- Extract the href attribute (looks for href="...")
     local function extractHref(attr)
         if not attr then return nil end
         local hrefStart = string.find(attr, 'href="', 1, true)
@@ -68,6 +70,7 @@ function browser.render(raw)
         return string.sub(attr, hrefStart + 6, hrefEnd - 1)
     end
 
+    -- Add styled text
     local function addText(value, style)
         style = style or "default"
         local field = {}
@@ -77,10 +80,13 @@ function browser.render(raw)
         fields.addElement(field)
     end
 
+    -- Add a button
     local function addButton(label, url)
         local field = {}
         field.put("type", "item")
         field.put("label", label)
+        -- root is a function, but here we store a table with root = function calling browser.load(url)
+        -- Store an anonymous function that calls browser.load(url)
         local func = function()
             browser.load(url)
         end
@@ -151,6 +157,7 @@ function browser.render(raw)
     return screen
 end
 
+-- Adjust load to use browser.render and display the screen
 function browser.load(url)
     local raw, status = socket.http.get(url, browser.headers)
 
