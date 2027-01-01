@@ -2,7 +2,7 @@
 #   socket (198), sendto (206), write (64), exit (93).
 # ABI RISC-V: args a0-a7; sendto(fd, buf, len, flags, dest_addr, addrlen)
 # vai em a0..a5 (x10..x15), syscall number em a7.
-# NOTA: .data antes de .text (llvm-mc nao dobra forward refs em imm).
+# NOTE: .data before .text (llvm-mc does not fold forward refs in immediates).
 .global _start
 .section .data
 msg:

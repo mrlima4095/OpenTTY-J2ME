@@ -1,7 +1,7 @@
-/* collatz.c - Sequencia de Collatz ate 1 (passos e pico).
+/* collatz.c - Collatz sequence down to 1 (steps and peak).
  *
- * Uso: collatz [n]   (default 27)
- * Demonstra % (mod), divisao por 2 e multiplicacao por 3 num loop while.
+ * Usage: collatz [n]   (default 27)
+ * Demonstrates % (mod), division by 2 and multiplication by 3 in a while loop.
  * Compilar:
  *   ./build-elf.sh res/apps/src/collatz.c -stdlib -o res/apps/dist/collatz
  */

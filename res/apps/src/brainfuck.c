@@ -1,17 +1,16 @@
-/* brainfuck.c - Interprete Brainfuck (ELF RV32IM para o emulador do OpenTTY).
+/* brainfuck.c - Brainfuck interpreter (RV32IM ELF for the OpenTTY emulator).
  *
  * Compilar:
  *   ./build-elf.sh res/apps/src/brainfuck.c -stdlib -o res/apps/dist/brainfuck
  *
- * Uso no dispositivo: brainfuck <prog.bf>
+ * Usage on device: brainfuck <prog.bf>
  *
- * Notas do port:
- *   - ',' (ler byte de stdin) ainda nao e' implementado no emulador
- *     (read(0) retorna 0 bytes), entao a celula atual recebe 0.
- *   - usa so a -stdlib do emulador (printf/putchar/malloc/...): nenhum
- *     header de sistema. Evita div/mod assinados (que gerariam helpers
- *     __divsi3/__modsi3) - o core RV32IM tem M-ext, entao * e + sao
- *     instrucoes nativas.
+ * Port notes:
+ *   - ',' (read a byte from stdin) is not yet implemented in the emulator
+ *     (read(0) returns 0 bytes), so the current cell receives 0.
+ *   - uses only the emulator -stdlib (printf/putchar/malloc/...): no system
+ *     headers. Avoids signed div/mod (which would pull in __divsi3/__modsi3)
+ *     - the RV32IM core has the M extension, so * and + are native instructions.
  */
 
 int printf(const char *fmt, ...);
@@ -28,7 +27,7 @@ int opentty_setproc(const char *key, ...);
 #define O_RDONLY   0
 #define CELLS      30000      /* tape */
 
-/* Le o arquivo inteiro para um buffer alocado. Retorna 0 em erro. */
+/* Read the whole file into an allocated buffer. Returns 0 on error. */
 static char *read_all(const char *path, int *len)
 {
     char *buf = 0;
@@ -62,7 +61,7 @@ int main(int argc, char **argv)
     char *prog;
     unsigned char *cells;
     int *match;      /* tabela de pares '[' <-> ']' (=-1 sem par) */
-    int *build;      /* pilha usada so na construcao da tabela */
+    int *build;      /* stack used only while building the table */
     int len = 0, pc = 0, cp = 0, sp = 0, i;
 
     if (argc < 2) {
@@ -99,7 +98,7 @@ int main(int argc, char **argv)
             }
         }
     }
-    for (i = 0; i < sp; i++) match[build[i]] = -1;   /* '[' nao fechado */
+    for (i = 0; i < sp; i++) match[build[i]] = -1;   /* unclosed '[' */
 
     /* 2o passe: interpreta. match[] = -1 faz '['/'[' ignorar o colchete. */
     while (pc < len) {
@@ -112,7 +111,7 @@ int main(int argc, char **argv)
         else if (op == '.') { putchar(cells[cp]); }
         else if (op == ',') {
             int nb = read(0, &cells[cp], 1);
-            if (nb != 1) cells[cp] = 0;   /* stdin ainda nao disponivel */
+            if (nb != 1) cells[cp] = 0;   /* stdin not yet available */
         }
         else if (op == '[') {
             if (cells[cp] == 0 && match[pc] >= 0) pc = match[pc];

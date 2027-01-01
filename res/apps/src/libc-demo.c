@@ -1,11 +1,11 @@
-/* libc-demo.c - Demo da stdlib do emulador ELF ARM32 do OpenTTY.
+/* libc-demo.c - Demo of the OpenTTY ELF emulator stdlib.
  *
  * Compilar/linkar:
  *   ./build-elf.sh libc-demo.c -stdlib
  *
- * A stdlib nao e' newlib: cada funcao vira um svc #LIB_* (res/lib/libc.s)
- * implementado no emulador (src/ELF.java, handleLibraryCall). So declaramos
- * prototipos aqui; os corpos estao no emulador.
+ * The stdlib is not newlib: each function becomes a #LIB_* call (res/lib/libc.s)
+ * implemented in the emulator (src/ELF.java, handleLibraryCall). Only prototypes
+ * are declared here; the bodies live in the emulator.
  */
 int printf(const char *fmt, ...);
 int sprintf(char *buf, const char *fmt, ...);

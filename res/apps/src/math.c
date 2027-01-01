@@ -1,8 +1,8 @@
-/* math.c - Matematica basica (div mod % 64-bit, abs, casos aritmeticos).
+/* math.c - Basic math (64-bit div/mod %, abs, arithmetic edge cases).
  *
- * CUIDADO: nao fazer multiplicacao de long long (precisa de __muldi3,
- * que nao existe na lib). Usamos so soma/multiplicacao int (mul nativo) e
- * divisao 64-bit (__divdi3, suportada).
+ * NOTE: avoid long long multiplication (it needs __muldi3, which is not in
+ * the library). Use only int addition/multiplication (native mul) and
+ * 64-bit division (__divdi3, supported).
  * Compilar:
  *   ./build-elf.sh res/apps/src/math.c -stdlib -o res/apps/dist/math
  */

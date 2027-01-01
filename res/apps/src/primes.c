@@ -1,7 +1,7 @@
-/* primes.c - Numeros primos por divisao por tentativa (mod / %).
+/* primes.c - Prime numbers by trial division (mod / %).
  *
- * Uso: primes [limite]   (default 1000)
- * Demonstra % , %u/%x e loops com make de char map.
+ * Usage: primes [limit]   (default 1000)
+ * Demonstrates %, %u/%x and loops with a char map.
  * Compilar:
  *   ./build-elf.sh res/apps/src/primes.c -stdlib -o res/apps/dist/primes
  */

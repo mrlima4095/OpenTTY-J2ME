@@ -1,4 +1,4 @@
-/* bb_file.c - applets de arquivos do multi-tool busybox (estilo busybox).
+/* bb_file.c - file applets of the busybox-style multi-tool.
  * Usa apenas open/read/write/close (libc.s) + syscalls crus (bb_sys.s)
  * getdents/stat/unlink/mkdir/rmdir.
  */
@@ -10,11 +10,11 @@ static int copy_file(const char *src, const char *dst)
 {
     char *buf = 0;
     int len = 0, fd, rc = 0;
-    if (bb_read_all(src, &buf, &len)) return -1;      /* fonte nao abriu */
+    if (bb_read_all(src, &buf, &len)) return -1;      /* source could not be opened */
     fd = open(dst, 1 | 64 | 512, 0644);               /* O_WRONLY|O_CREAT|O_TRUNC */
-    if (fd < 0) { if (buf) free(buf); return -2; }    /* destino nao abriu */
+    if (fd < 0) { if (buf) free(buf); return -2; }    /* destination could not be opened */
     if (len > 0 && write(fd, buf, len) < 0) rc = -3;
-    close(fd);                                        /* close flusha no FS */
+    close(fd);                                        /* close flushes on the FS */
     if (buf) free(buf);
     return rc;
 }
@@ -25,13 +25,13 @@ static int cp_mv(int argc, char **argv, int move)
     const char *dest;
     int dest_dir;
     if (argc < 3) {
-        bb_err(move ? "mv: uso: mv SRC... DEST\n" : "cp: uso: cp SRC... DEST\n");
+        bb_err(move ? "mv: usage: mv SRC... DEST\n" : "cp: usage: cp SRC... DEST\n");
         return 1;
     }
     dest = argv[argc - 1];
     dest_dir = bb_is_dir(dest);
     if (argc > 3 && !dest_dir) {
-        bb_err(dest); bb_err(": nao e um diretorio\n");
+        bb_err(dest); bb_err(": not a directory\n");
         return 1;
     }
     for (i = 1; i < argc - 1; i++) {
@@ -89,7 +89,7 @@ int app_cmp(int argc, char **argv)
 {
     char *b1 = 0, *b2 = 0;
     int l1, l2, common, i;
-    if (argc < 3) { bb_err("cmp: uso: cmp FILE1 FILE2\n"); return 1; }
+    if (argc < 3) { bb_err("cmp: usage: cmp FILE1 FILE2\n"); return 1; }
     if (bb_read_all(argv[1], &b1, &l1)) {
         bb_err("cmp: "); bb_err(argv[1]); bb_err(": No such file\n"); return 2;
     }
@@ -268,7 +268,7 @@ int app_wc(int argc, char **argv)
     return 0;
 }
 
-/* -n NUM ou -NUM (primeira opcao apenas); retorna o indice do 1o arquivo */
+/* -n NUM or -NUM (first option only); returns the index of the 1st file */
 static int head_num(int argc, char **argv, int *n)
 {
     int i = 1;
@@ -498,7 +498,7 @@ int app_tr(int argc, char **argv)
     unsigned char map[256];
     char *buf = 0;
     int len = 0;
-    if (argc < 3) { bb_err("tr: uso: tr SET1 SET2 [FILE]\n"); return 1; }
+    if (argc < 3) { bb_err("tr: usage: tr SET1 SET2 [FILE]\n"); return 1; }
     s1 = argv[1]; s2 = argv[2];
     l1 = strlen(s1); l2 = strlen(s2);
     if (l1 == 0 || l2 == 0) { bb_err("tr: conjunto vazio\n"); return 2; }
@@ -525,7 +525,7 @@ static void du_dir(const char *path, int depth, int *total)
     char d[2048];
     int fd = open(path, 0x10000, 0);
     int n, off = 0;
-    if (fd < 0) { *total += bb_filesize(path); return; }   /* arquivo */
+    if (fd < 0) { *total += bb_filesize(path); return; }   /* regular file */
     n = bb_getdents(fd, d, sizeof(d));
     close(fd);
     while (off + 10 <= n) {

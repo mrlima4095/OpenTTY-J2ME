@@ -201,7 +201,7 @@ static void hex2(unsigned char b)
 int app_md5sum(int argc, char **argv)
 {
     int i, status = 0;
-    if (argc < 2) { bb_err("md5sum: uso: md5sum FILE...\n"); return 1; }
+    if (argc < 2) { bb_err("md5sum: usage: md5sum FILE...\n"); return 1; }
     for (i = 1; i < argc; i++) {
         unsigned char dg[16];
         char *buf = 0;
@@ -224,7 +224,7 @@ int app_md5sum(int argc, char **argv)
 int app_sum(int argc, char **argv)
 {
     int i;
-    if (argc < 2) { bb_err("sum: uso: sum FILE...\n"); return 1; }
+    if (argc < 2) { bb_err("sum: usage: sum FILE...\n"); return 1; }
     for (i = 1; i < argc; i++) {
         char *buf = 0;
         int len = 0, k;

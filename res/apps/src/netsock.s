@@ -1,6 +1,6 @@
 # netsock.s (RISC-V RV32IM) - socket(AF_INET, SOCK_STREAM) e reporta.
 #   socket (198) -> fd; write(64, msg) + exit(93).
-# NOTA: .data antes de .text (llvm-mc nao dobra forward refs em imm).
+# NOTE: .data before .text (llvm-mc does not fold forward refs in immediates).
 .global _start
 .section .data
 ok_msg:

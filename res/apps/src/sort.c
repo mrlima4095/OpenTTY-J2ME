@@ -1,7 +1,7 @@
-/* sort.c - Bubble sort dos argumentos numericos (heap via malloc).
+/* sort.c - Bubble sort of numeric arguments (heap via malloc).
  *
- * Uso: sort 5 3 9 1 4 7
- * Demonstra malloc/calloc/free, atoi e trocas em vetor.
+ * Usage: sort 5 3 9 1 4 7
+ * Demonstrates malloc/calloc/free, atoi and array swaps.
  * Compilar:
  *   ./build-elf.sh res/apps/src/sort.c -stdlib -o res/apps/dist/sort
  */

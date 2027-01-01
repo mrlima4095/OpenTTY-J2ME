@@ -1,7 +1,7 @@
-/* tac.c - Imprime as linhas de um arquivo na ordem inversa.
+/* tac.c - Print lines of a file in reverse order.
  *
- * Le o arquivo inteiro, guarda o inicio de cada linha e imprime de tras
- * pra frente, como o tac do coreutils. Heap + read/write da libc.
+ * Reads the whole file, records each line start and prints backwards,
+ * like coreutils tac. Uses the emulator libc heap + read/write.
  * Compilar:
  *   ./build-elf.sh res/apps/src/tac.c -stdlib -o res/apps/dist/tac
  */

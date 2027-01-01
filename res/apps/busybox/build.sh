@@ -1,14 +1,14 @@
 #!/bin/bash
-# build.sh — compila o multi-tool busybox para o emulador ELF RISC-V RV32IM do OpenTTY.
+# build.sh - compile the busybox multi-tool for the OpenTTY RISC-V RV32IM ELF emulator.
 #
-# Uso: ./res/apps/busybox/build.sh
-#   -> res/apps/busybox/busybox         (ELF unico)
-#   -> res/apps/busybox/applets/<name>  (copias do mesmo ELF, uma por comando)
+# Usage: ./res/apps/busybox/build.sh
+#   -> res/apps/busybox/busybox         (single ELF)
+#   -> res/apps/busybox/applets/<name>  (copies of the same ELF, one per command)
 #
-# Depois, no dispositivo, instale applets/<cmd> em /bin/<cmd> (o shell resolve
-# /bin/<nome>, e o busybox despacha pelo basename(argv[0])).
+# On the device, install applets/<cmd> as /bin/<cmd> (the shell resolves
+# /bin/<name>, and busybox dispatches by basename(argv[0])).
 #
-# Requisitos: toolchain RISC-V aceito por build-elf.sh + build-elf.sh.
+# Requirements: a RISC-V toolchain accepted by build-elf.sh + build-elf.sh.
 set -eu
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -17,7 +17,7 @@ APPLETS="basename base64 cat clear cmp cp date dirname du echo env false file he
 
 cd "$ROOT"
 
-# sanity sintatico (gcc do host, sem a parte RISC-V em assembly)
+# Host syntax sanity check (without the RISC-V assembly part)
 if command -v gcc >/dev/null 2>&1; then
     gcc -fsyntax-only -fno-builtin -Wall \
         res/apps/busybox/busybox.c res/apps/busybox/bb_file.c \

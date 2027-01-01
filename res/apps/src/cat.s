@@ -1,11 +1,11 @@
-# cat.s (RISC-V RV32IM) - cat <arquivo>: imprime um arquivo no stdout.
+# cat.s (RISC-V RV32IM) - cat <file>: print a file to stdout.
 #
-# Usa syscalls crus do emulador (numeros EABI, ecall com a7):
+# Uses raw emulator syscalls (EABI numbers, ecall with a7):
 #   open (5), read (3), write (4), close (6), exit (1).
 # CRT do emulador: [sp]=argc, [sp+4]=argv[0], [sp+8]=argv[1], ...
 #
-# NOTA: a .data vem antes do .text porque o llvm-mc nao dobra forward
-#       references em imediato (li a2, LEN); manter len = . - msg.
+# NOTE: .data comes before .text because llvm-mc does not fold forward
+#       references in immediates (li a2, LEN); keep len = . - msg.
 .global _start
 .section .data
 usage_msg:
@@ -23,7 +23,7 @@ _start:
     li      t0, 1
     ble     a0, t0, usage        # precisa de argv[1]
 
-    lw      s0, 8(sp)            # argv[1] = nome do arquivo
+    lw      s0, 8(sp)            # argv[1] = file name
 
     mv      a1, s0               # openat(AT_FDCWD, filename, O_RDONLY, 0)
     li      a0, -100

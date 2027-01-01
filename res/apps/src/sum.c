@@ -1,7 +1,7 @@
-/* sum.c - Soma, min, max e media dos argumentos numericos.
+/* sum.c - Sum, min, max and average of numeric arguments.
  *
- * Uso: sum 10 20 30 5
- * Demonstra atoi, loop em argv e divisao/modo com resto.
+ * Usage: sum 10 20 30 5
+ * Demonstrates atoi, an argv loop and division/mod with remainder.
  * Compilar:
  *   ./build-elf.sh res/apps/src/sum.c -stdlib -o res/apps/dist/sum
  */
@@ -13,7 +13,7 @@ int main(int argc, char **argv)
 {
     int n = argc - 1, i, sum = 0, min, max;
 
-    if (n < 1) { printf("uso: sum n1 n2 ...\n"); exit(0); }
+    if (n < 1) { printf("usage: sum n1 n2 ...\n"); exit(0); }
 
     min = atoi(argv[1]);
     max = min;

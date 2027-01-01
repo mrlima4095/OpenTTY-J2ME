@@ -1,7 +1,7 @@
 #!/bin/lua
 
 -- Local mail reader and composer. Mailboxes live at /var/mail/<user>.
--- Usage: mail [-l] [-v] [-s SUBJECT] [user] [file]
+-- Usage: mail [-l] [-q] [-v] [-r [N]] [-d N] [-s SUBJECT] [user] [file]
 
 os.setproc("name", "mail")
 
@@ -27,6 +27,33 @@ local function list_users()
     end
     table.sort(names)
     return names
+end
+
+local function split_mailbox(content)
+    local messages = {}
+    local current = nil
+    local lines = string.split(content or "", "\n")
+    for _, line in ipairs(lines) do
+        if string.startswith(line, "From ") then
+            if current then messages[#messages + 1] = table.concat(current, "\n") end
+            current = { line }
+        elseif current then
+            current[#current + 1] = line
+        end
+    end
+    if current then messages[#messages + 1] = table.concat(current, "\n") end
+    return messages
+end
+
+local function header_of(message, name)
+    local lines = string.split(message, "\n")
+    for _, line in ipairs(lines) do
+        if line == "" then break end
+        if string.startswith(line, name .. ": ") then
+            return string.sub(line, #name + 3)
+        end
+    end
+    return ""
 end
 
 local function append_mail(user, subject, body)
@@ -72,7 +99,10 @@ local function compose_screen(initial_to, initial_subject, initial_body, after)
 end
 
 local list = false
+local queue = false
 local verbose = false
+local read_index = nil
+local delete_index = nil
 local subject = nil
 local target = nil
 local source = nil
@@ -82,14 +112,29 @@ while i <= #arg do
     local a = tostring(arg[i])
     if a == "-l" or a == "--list" then
         list = true
+    elseif a == "-q" or a == "--queue" then
+        queue = true
     elseif a == "-v" or a == "--verbose" then
         verbose = true
+    elseif a == "-r" or a == "--read" then
+        read_index = tonumber(arg[i + 1])
+        if read_index then i = i + 1 else read_index = -1 end
+    elseif a == "-d" or a == "--delete" then
+        delete_index = tonumber(arg[i + 1])
+        if not delete_index then
+            print("mail: -d requires a message number")
+            os.exit(2)
+        end
+        i = i + 1
     elseif a == "-s" and arg[i + 1] then
         subject = tostring(arg[i + 1])
         i = i + 1
     elseif a == "-h" or a == "--help" then
-        print("Usage: mail [-l] [-v] [-s SUBJECT] [user] [file]")
+        print("Usage: mail [-l] [-q] [-v] [-r [N]] [-d N] [-s SUBJECT] [user] [file]")
         os.exit(0)
+    elseif string.startswith(a, "-") and string.len(a) > 1 then
+        print("mail: invalid option -- " .. string.sub(a, 2))
+        os.exit(2)
     elseif not target then
         target = a
     elseif not source then
@@ -107,6 +152,23 @@ if list then
         print("No mailboxes")
     else
         for _, u in ipairs(users) do print(u) end
+    end
+    os.exit(0)
+end
+
+if queue then
+    local users = list_users()
+    local total = 0
+    if #users == 0 then
+        print("Mail queue is empty")
+    else
+        print("USER                 MESSAGES")
+        for _, u in ipairs(users) do
+            local n = #split_mailbox(io.read(mailbox(u)) or "")
+            total = total + n
+            print(string.sub(u .. "                    ", 1, 20) .. " " .. n)
+        end
+        print("Total: " .. total .. " message(s) in " .. #users .. " mailbox(es)")
     end
     os.exit(0)
 end
@@ -142,6 +204,44 @@ end
 
 local path = mailbox(user)
 local content = io.read(path) or ""
+local messages = split_mailbox(content)
+
+if delete_index then
+    if #messages == 0 then
+        print("No mail for " .. user)
+        os.exit(1)
+    end
+    if delete_index < 1 or delete_index > #messages then
+        print("mail: message " .. delete_index .. ": out of range (1-" .. #messages .. ")")
+        os.exit(1)
+    end
+    local kept = {}
+    for j, msg in ipairs(messages) do
+        if j ~= delete_index then kept[#kept + 1] = msg end
+    end
+    if #kept == 0 then
+        os.remove(path)
+    else
+        local status = io.write(table.concat(kept, "\n") .. "\n", path)
+        if status ~= 0 then
+            print("mail: cannot update " .. path .. " (status " .. tostring(status) .. ")")
+            os.exit(1)
+        end
+    end
+    print("Deleted message " .. delete_index .. " from " .. user)
+    os.exit(0)
+end
+
+if read_index then
+    local index = read_index
+    if index == -1 or index == 0 then index = #messages end
+    if index < 1 or index > #messages then
+        print("No mail for " .. user)
+        os.exit(1)
+    end
+    print(messages[index])
+    os.exit(0)
+end
 
 if verbose then
     if content == "" then
@@ -158,7 +258,7 @@ if content == "" then
 end
 
 local previous = graphics.getCurrent()
-local editor = graphics.new("edit", "Mail - " .. user)
+local editor = graphics.new("edit", "Mail - " .. user .. " (" .. #messages .. ")")
 graphics.SetText(editor, content)
 
 local back = graphics.new("command", { label = "Back", type = "back", priority = 1 })
@@ -179,28 +279,33 @@ end
 graphics.handler(editor, {
     [back] = finish,
     [reply] = function ()
-        local lines = string.split(content, "\n")
         local from = ""
         local subj = "Re: mail"
-        for j = 1, #lines do
-            if string.startswith(lines[j], "From ") then
-                from = string.trim(string.sub(lines[j], 6))
-            elseif string.startswith(lines[j], "Subject: ") then
-                subj = "Re: " .. string.sub(lines[j], 10)
+        for _, msg in ipairs(messages) do
+            local from_line = string.sub(msg, 1, 128)
+            if string.startswith(from_line, "From ") then
+                from = string.trim(string.sub(from_line, 6))
             end
+            local s = header_of(msg, "Subject")
+            if s ~= "" then subj = "Re: " .. s end
         end
         if from == "" then from = user end
         compose_screen(from, subj, "", editor)
     end,
     [delete] = function ()
-        local quest = graphics.new("alert", "Mail", "Delete mailbox for " .. user .. "?")
+        local quest = graphics.new("alert", "Mail", "Delete message " .. #messages .. " for " .. user .. "?")
         local yes = graphics.new("command", { label = "Yes", type = "ok", priority = 1 })
         local no = graphics.new("command", { label = "No", type = "back", priority = 1 })
         graphics.addCommand(quest, yes)
         graphics.addCommand(quest, no)
         graphics.handler(quest, {
             [yes] = function ()
-                os.remove(path)
+                local kept = {}
+                for j, msg in ipairs(messages) do
+                    if j ~= #messages then kept[#kept + 1] = msg end
+                end
+                if #kept == 0 then os.remove(path)
+                else io.write(table.concat(kept, "\n") .. "\n", path) end
                 finish()
             end,
             [no] = function () graphics.display(editor) end

@@ -1,7 +1,7 @@
-/* rot13.c - ROT13: rotaciona as letras A-Z/a-z em 13 posicoes.
+/* rot13.c - ROT13: rotate A-Z/a-z letters by 13 positions.
  *
- * rot13 <file>  -> imprime o arquivo com as letras rotacionadas.
- * Como o cat.s, usa open/read/write crus + heap da libc do emulador.
+ * rot13 <file>  -> print the file with letters rotated.
+ * Like cat.s, uses raw open/read/write plus the emulator libc heap.
  * Compilar:
  *   ./build-elf.sh res/apps/src/rot13.c -stdlib -o res/apps/dist/rot13
  */

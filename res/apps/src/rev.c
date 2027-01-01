@@ -1,4 +1,4 @@
-/* rev.c - Inverte cada linha de um arquivo (como o rev do coreutils).
+/* rev.c - Reverse each line of a file (like coreutils rev).
  *
  * Usa read/write crus + heap (malloc/realloc) da libc do emulador.
  * Compilar:

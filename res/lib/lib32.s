@@ -240,7 +240,7 @@ sbrk:
     mv      a0, t1
     li      a7, 214               # SYS_brk
     ecall
-    blt     a0, t1, 1f          # kernel nao alcancou o pedido -> falhou
+    blt     a0, t1, 1f          # kernel did not reach the request -> failure
     la      t0, heap_end
     sw      a0, 0(t0)          # guarda o break real (arredondado)
     mv      a0, s1             # retorna o break antigo
@@ -282,7 +282,7 @@ malloc:
 # ============================================================
 .globl free
 free:
-    # No sbrk simples, nao implementamos free
+    # With simple sbrk, free is not implemented
     # Mas mantemos stub para compatibilidade
     ret
 
@@ -606,7 +606,7 @@ main:
     li      a0, 10             # '\n'
     jal     putchar
 
-    # Teste 5: arquivo
+    # Test 5: file
     la      a0, test_file
     li      a1, 577            # O_CREAT | O_WRONLY | O_TRUNC
     li      a2, 0644
@@ -625,7 +625,7 @@ main:
     mv      a0, s0
     jal     close
 
-    # Teste 6: leitura do arquivo
+    # Test 6: file read
     la      a0, test_file
     li      a1, O_RDONLY
     li      a2, 0

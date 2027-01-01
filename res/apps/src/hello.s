@@ -1,6 +1,6 @@
 # hello.s (RISC-V RV32IM) - "Hello, World!" com syscalls crus.
 #   write(1, message, len) + exit(0) — o mesmo que hello.c com -stdlib.
-# NOTA: .data antes de .text (llvm-mc nao dobra forward refs em imm).
+# NOTE: .data before .text (llvm-mc does not fold forward refs in immediates).
 .global _start
 .section .data
 message:

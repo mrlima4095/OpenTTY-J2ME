@@ -1,5 +1,5 @@
-/* bb_date.c - applet date (imprime data/hora UTC a partir do syscall time).
- * Conversao dias->civil com algoritmo inteiro de 32 bits (sem long long).
+/* bb_date.c - date applet (prints UTC date/time from the time syscall).
+ * Days-to-civil conversion uses a 32-bit integer algorithm (no long long).
  */
 #include "busybox.h"
 
@@ -38,7 +38,7 @@ int app_date(int argc, char **argv)
                                  "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
     int t, y, mo, d, h, mi, s, wd;
     if (argc > 1 && strcmp(argv[1], "--help") == 0) {
-        bb_out("date: uso: date [-u]\n");
+        bb_out("date: usage: date [-u]\n");
         return 0;
     }
     t = bb_time();

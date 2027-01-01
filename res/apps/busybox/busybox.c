@@ -1,22 +1,22 @@
-/* busybox.c - multi-tool estilo busybox para o emulador ELF RISC-V do OpenTTY.
+/* busybox.c - busybox-style multi-tool for the OpenTTY RISC-V ELF emulator.
  *
- * Um UNICO ELF estatico que despacha pelo basename(argv[0]). Para instalar,
- * copie o mesmo binario em /bin/<comando> (ex.: /bin/cat, /bin/ls, /bin/wc).
- * Tambem funciona como `busybox <applet> [args...]` e `busybox --list`.
+ * A single static ELF dispatches by basename(argv[0]). To install, copy the
+ * same binary to /bin/<command> (e.g. /bin/cat, /bin/ls, /bin/wc).
+ * It also supports `busybox <applet> [args...]` and `busybox --list`.
  *
- * Compilar:
+ * Build:
  *   ./build-elf.sh res/apps/busybox/busybox.c res/apps/busybox/bb_sys.s -stdlib -o res/apps/busybox/busybox
- *   (ou use res/apps/busybox/build.sh)
+ *   (or run res/apps/busybox/build.sh)
  *
- * Restricoes do emulador respeitadas: sem float, sem long long, sem short,
- * printf so com especificadores suportados pelo emulador (%d %u %x %X %o %s
- * %c %p %%), sem fork/pipe.
+ * Emulator limits respected: no float, no long long, no short, printf only
+ * with specifiers supported by the emulator (%d %u %x %X %o %s %c %p %%),
+ * and no fork/pipe.
  */
 #include "busybox.h"
 
 char **g_envp = 0;
 
-/* ================= helpers compartilhados ================= */
+/* ================= shared helpers ================= */
 
 int bb_out(const char *s) { int n = strlen(s); if (n <= 0) return 0; return write(1, s, n); }
 int bb_outln(const char *s) { bb_out(s); return bb_putc('\n'); }
@@ -194,7 +194,7 @@ int main(int argc, char **argv, char **envp)
         if (strcmp(argv[1], "--list") == 0) { bb_list_applets(); return 0; }
         if (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0) {
             bb_out("busybox 0.1 for OpenTTY - Multi-call binary\n");
-            bb_out("uso: busybox <applet> [args...]\napplets:\n");
+            bb_out("usage: busybox <applet> [args...]\napplets:\n");
             bb_list_applets();
             return 0;
         }
@@ -238,7 +238,7 @@ int app_echo(int argc, char **argv)
 int app_seq(int argc, char **argv)
 {
     int first = 1, incr = 1, last, i;
-    if (argc < 2 || argc > 4) { bb_err("seq: uso: seq [FIRST [INCR]] LAST\n"); return 1; }
+    if (argc < 2 || argc > 4) { bb_err("seq: usage: seq [FIRST [INCR]] LAST\n"); return 1; }
     if (argc == 2)      last = atoi(argv[1]);
     else if (argc == 3) { first = atoi(argv[1]); last = atoi(argv[2]); }
     else                { first = atoi(argv[1]); incr = atoi(argv[2]); last = atoi(argv[3]); }
@@ -337,7 +337,7 @@ int app_uname(int argc, char **argv)
     return 0;
 }
 
-/* ---- printf: conversao de tipos feita em C (nao delega varargs) ---- */
+/* ---- printf: type conversion done in C (does not delegate varargs) ---- */
 
 static unsigned bb_strtou(const char *s, int base)
 {
@@ -363,7 +363,7 @@ int app_printf(int argc, char **argv)
 {
     const char *fmt;
     int ai;
-    if (argc < 2) { bb_err("printf: uso: printf FORMAT [ARG...]\n"); return 1; }
+    if (argc < 2) { bb_err("printf: usage: printf FORMAT [ARG...]\n"); return 1; }
     fmt = argv[1];
     ai = 2;
     while (*fmt) {

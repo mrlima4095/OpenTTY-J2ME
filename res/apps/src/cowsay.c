@@ -1,15 +1,15 @@
-/* cowsay.c - port do cowsay em C (github.com/lemosgabriel20/cowsay) para o
- * emulador ELF RV32IM do OpenTTY.
+/* cowsay.c - C port of cowsay (github.com/lemosgabriel20/cowsay) for the
+ * OpenTTY RV32IM ELF emulator.
  *
- * Ajustes do port:
- *   - remove #include's de sistema; printf/strlen vem da libc do emulador
- *     (res/lib/libc.s + src/ELF.java);
- *   - desenho e' o mesmo boi ASCII do cowsay original.
+ * Port adjustments:
+ *   - removed system #include directives; printf/strlen come from the emulator
+ *     libc (res/lib/libc.s + src/ELF.java);
+ *   - the ASCII cow art is the same as the original cowsay.
  *
  * Compilar:
  *   ./build-elf.sh res/apps/src/cowsay.c -stdlib -o res/apps/dist/cowsay
  *
- * Uso no dispositivo: cowsay <mensagem...>
+ * Usage on device: cowsay <message...>
  */
 int printf(const char *fmt, ...);
 int strlen(const char *s);

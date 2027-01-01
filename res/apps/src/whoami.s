@@ -1,6 +1,6 @@
 # whoami.s (RISC-V RV32IM) - imprime o usuario: le /home/OpenRMS.
 #   open (5), read (3), write (4), close (6), exit (1).
-# NOTA: .data antes de .text (llvm-mc nao dobra forward refs em imm).
+# NOTE: .data before .text (llvm-mc does not fold forward refs in immediates).
 .global _start
 .section .data
 filename:

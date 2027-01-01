@@ -1,4 +1,4 @@
-// count.c - Mostra números de 0 a 5 (RISC-V RV32IM, syscalls crus).
+// count.c - Print numbers from 0 to 5 (RISC-V RV32IM, raw syscalls).
 // Compilar:
 //   ./build-elf.sh res/apps/src/count.c -o res/apps/dist/count
 

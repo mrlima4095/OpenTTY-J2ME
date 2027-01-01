@@ -1,7 +1,7 @@
-/* base64.c - Encoda uma string em Base64 sem libc (loops + tabela).
+/* base64.c - Encode a string in Base64 without libc (loops + table).
  *
- * Uso: base64 [texto]    (default "OpenTTY")
- * Demonstra aritmetica de bytes, tabelas const char[] e ponteiros.
+ * Usage: base64 [text]    (default "OpenTTY")
+ * Demonstrates byte arithmetic, const char[] tables and pointers.
  * Compilar:
  *   ./build-elf.sh res/apps/src/base64.c -stdlib -o res/apps/dist/base64
  */
