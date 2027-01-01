@@ -1,0 +1,16 @@
+OpenTTY $VERSION - $PATCH
+Copyright (C) 2024 - Mr. Lima
+
+
+[ Commands ]
+
+alias; cd; call; curl; cat; clear; 
+date; exit; echo; execute; false; 
+hostname; ipconfig; lock; logout;
+netstat; open; ping; title; true;
+unalias; uname; version; wget;
+
+[ Web Project ]
+
+https://github.com/mrlima4095/
+OpenTTY-J2ME
