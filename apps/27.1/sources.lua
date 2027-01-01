@@ -57,6 +57,7 @@ return {
         ["java"] = { remote = "dev/java/main.lua", here = "/bin/java", description = "Java ME" },
         ["jdb"] = { remote = "sys/benchmark/main.lua", here = "/bin/jdb", depends = { "forge", "log" }, description = "Debugging API" },
         ["launch"] = { remote = "sys/launch.lua", here = "/bin/launch", description = "Launch Legacy Application" },
+        ["appmenu"] = { remote = "sys/appmenu/main.lua", here = "/bin/appmenu", description = "Graphical app launcher/init with desktop entries" },
         ["kill"] = { remote = "sys/kill.lua", here = "/bin/kill", description = "Sends KILL signal to a process" },
         ["lua"] = { remote = "dev/lua.lua", here = "/bin/lua", description = "Lua Application" },
         ["life"] = { remote = "games/life.lua", here = "/bin/life", canvas = true, description = "Conway's Game of Life" },
