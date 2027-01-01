@@ -12,6 +12,7 @@ Commands:
   start <id|image>     Start a container without opening xterm
   connect <image>      Start a container and open xterm inside it
   exec <id|image> <cmd> Execute a command in a running container
+  pkg <id|name> <cmd>  Run pkg in a container (fallback when it has no pkg)
   ps                   List running containers
   stop <id|image>      Stop a running container
   kill <id|image>      Force kill a container
@@ -23,6 +24,13 @@ Commands:
 
 Image descriptors are fetched from the mirror (/apps/docker/<image>.lua).
 Pulled images are installed under /var/docker/<image>/.
+
+docker pkg <id|name> <command> [args]
+  Commands: install <pkg...>, remove <pkg...>, download <pkg> [dest],
+            update, switch <version>, list [riscv|canvas], version
+  Uses the container's /bin/pkg when present; otherwise acts as that
+  version's pkg using /etc/sources from the container, or the embedded
+  sources.lua from the image descriptor (/var/docker/images/<image>.lua).
 ]]
 
 local server = io.read("/etc/mirror")
@@ -239,6 +247,121 @@ local function request_error(result)
         print(result)
         os.exit(1)
     end
+end
+
+local function join_args(from)
+    local out = ""
+    for i = from, #arg do
+        if i > from then out = out .. " " end
+        out = out .. tostring(arg[i])
+    end
+    return out
+end
+
+local function find_container(target)
+    local daemon = ensure_server()
+    local existing = os.request(daemon, "ps", {})
+    if type(existing) == "table" then
+        for _, c in pairs(existing) do
+            if c.id == target or c.name == target then return c end
+        end
+        for _, c in pairs(existing) do
+            if string.startswith(c.id, target) then return c end
+        end
+    end
+    return nil
+end
+
+local function with_container_scope(c, fn)
+    local s = os.scope()
+    local env = {}
+    local cur = s["ENV"]
+    if type(cur) == "table" then
+        for k, v in pairs(cur) do env[k] = v end
+    end
+    env.USER = "root"
+    env.HOME = "/home"
+    env.PWD = "/home/"
+    env.HOSTNAME = c.name
+    env.CONTAINER = c.id
+    env.IMAGE = c.name
+    env.SHELL = "/bin/sh"
+    env.TERM = "vt100"
+    local locked = { USER = true, HOME = true, PWD = true, HOSTNAME = true, CONTAINER = true, IMAGE = true, TERM = true }
+    local meta = eval_lua(io.read(c.root .. "etc/docker-image.lua") or "")
+    if type(meta) == "table" and type(meta.env) == "table" then
+        for k, v in pairs(meta.env) do
+            k = tostring(k)
+            if not locked[k] then env[k] = tostring(v) end
+        end
+    end
+    s["ENV"] = env
+    s["ROOT"] = c.root
+    s["PWD"] = "/home/"
+    s["USER"] = "root"
+    s["HOSTNAME"] = c.name
+    if type(s["ALIAS"]) ~= "table" then s["ALIAS"] = {} end
+    s["_UID"] = "0"
+    return fn()
+end
+
+local function container_meta(root, name)
+    local meta = eval_lua(io.read(root .. "etc/docker-image.lua") or "")
+    if type(meta) == "table" then return meta end
+    local img = load_image(name)
+    if type(img) == "table" then return img end
+    return {}
+end
+
+-- Sources for a container's pkg: /etc/sources inside the container first,
+-- otherwise the embedded sources.lua in the image descriptor (.lua), and
+-- finally /apps/<version>/sources.lua from the mirror.
+local function container_sources(c, root, name)
+    local meta = container_meta(root, name)
+    local candidate = name
+    if c and c.name then candidate = c.name end
+    local image_name = candidate
+    if type(meta.name) == "string" and meta.name ~= "" then image_name = meta.name end
+    local img, img_path = load_image(candidate)
+    if img == nil and image_name ~= candidate then img, img_path = load_image(image_name) end
+
+    local raw = io.read(root .. "etc/sources")
+    local sources = nil
+    local from = root .. "etc/sources"
+    if raw and raw ~= "" then
+        sources = parse_sources_text(raw)
+    else
+        local embedded = nil
+        if type(img) == "table" then embedded = img.sources end
+        if embedded == nil then embedded = meta.sources end
+        from = img_path or (root .. "etc/docker-image.lua")
+        if type(embedded) == "string" and embedded ~= "" then
+            sources = parse_sources_text(embedded)
+        elseif type(embedded) == "table" then
+            sources = embedded
+        end
+        if not sources then
+            local menv = meta.env
+            local ver = nil
+            if type(menv) == "table" and menv.VERSION then ver = menv.VERSION end
+            if not ver then ver = meta.sources_version or meta.version end
+            if ver then
+                local ok, body = pcall(socket.http.get, server .. "/apps/" .. tostring(ver) .. "/sources.lua")
+                if ok and not bad_image_body(body) then
+                    sources = parse_sources_text(body)
+                    from = server .. "/apps/" .. tostring(ver) .. "/sources.lua"
+                end
+            end
+        end
+    end
+    if not sources or type(sources.mirror) ~= "table" then
+        return nil, nil, from, img
+    end
+    local menv = meta.env
+    local db_version = nil
+    if type(menv) == "table" and menv.VERSION then db_version = menv.VERSION end
+    if not db_version then db_version = meta.sources_version or meta.version or sources.version end
+    return sources, db_version, from, img
 end
 
 if arg[1] == "pull" then
@@ -514,6 +637,181 @@ elseif arg[1] == "login" then
     if not arg[2] or not arg[3] then print("docker: usage: docker login <user> <password>") os.exit(2) end
     local status = os.su(arg[2], arg[3])
     if status == 0 then print("docker: logged in as " .. arg[2]) else print("docker: login failed for " .. arg[2]) os.exit(13) end
+
+elseif arg[1] == "pkg" then
+    local PKG_USAGE = [[docker: usage: docker pkg <id|name> <command> [args]
+  install <pkg...>       install packages from this container's sources
+  remove <pkg...>        remove packages
+  download <pkg> [dest]  download a package payload
+  update                 refresh /etc/sources for this container's version
+  switch <version>       switch this container's sources to <version>
+  list [riscv|canvas]    list packages
+  version                show pkg and sources version]]
+
+    if not arg[2] or not arg[3] then
+        print(PKG_USAGE)
+        os.exit(2)
+    end
+
+    local target = arg[2]
+    local c = find_container(target)
+    local name, root
+    if c then
+        name = c.name or target
+        root = c.root
+    else
+        name = target
+        root = image_root(target)
+        if not is_pulled(target) and not load_image(target) then
+            print("docker: " .. target .. ": container or image not found")
+            os.exit(1)
+        end
+    end
+
+    local own_pkg = io.read(root .. "bin/pkg")
+    if own_pkg and own_pkg ~= "" then
+        local rest = join_args(3)
+        if c and c.status == "running" then
+            local result = os.request(ensure_server(), "exec", { id = c.id, cmd = "pkg " .. rest })
+            if result == nil or result == false then
+                print("docker: " .. target .. ": container not found or not running")
+                os.exit(1)
+            end
+            print(tostring(result))
+        else
+            with_container_scope({ id = c and c.id or target, name = name, root = root },
+                function() os.execute("pkg " .. rest) end)
+        end
+    else
+        -- The container has no pkg of its own: act as the pkg of its version.
+        local sources, db_version, from = container_sources(
+            { id = c and c.id or target, name = name, root = root }, root, name)
+        if not sources then
+            print("docker: " .. target .. ": no sources found (container /etc/sources or image " .. name .. ".lua)")
+            os.exit(2)
+        end
+        if not db_version then
+            print("docker: " .. target .. ": sources have no version")
+            os.exit(2)
+        end
+        local mirror = sources.mirror
+        local cmd = arg[3]
+
+        if cmd == "install" then
+            if #arg < 4 then
+                print(":: usage: docker pkg " .. target .. " install <package> [package...]")
+                os.exit(2)
+            end
+            for i = 4, #arg do
+                install_package(arg[i], mirror, db_version, root, nil)
+            end
+        elseif cmd == "remove" then
+            if #arg < 4 then
+                print(":: usage: docker pkg " .. target .. " remove <package> [package...]")
+                os.exit(2)
+            end
+            for i = 4, #arg do
+                local pkg_name = arg[i]
+                local pkg = mirror[pkg_name]
+                if pkg then
+                    print(":: removing " .. pkg_name)
+                    local ok, err = pcall(os.remove, root .. string.sub(pkg.here, 2))
+                    if not ok then
+                        print(":: error removing " .. pkg_name .. ": " .. tostring(err))
+                    else
+                        print(":: removed " .. pkg_name)
+                    end
+                else
+                    print(":: package " .. pkg_name .. " not found")
+                end
+            end
+        elseif cmd == "download" then
+            if not arg[4] then
+                print(":: usage: docker pkg " .. target .. " download <package> [destination]")
+                os.exit(2)
+            end
+            local pkg_name = arg[4]
+            local pkg = mirror[pkg_name]
+            if not pkg then
+                print(":: package " .. pkg_name .. " not found")
+                os.exit(1)
+            end
+            local dest = arg[5]
+            if not dest then dest = pkg_name end
+            if string.startswith(dest, "/") then
+                dest = root .. string.sub(dest, 2)
+            else
+                dest = root .. "home/" .. dest
+            end
+            local dir = parent(dest)
+            if dir then mkdirp(dir) end
+            print(":: downloading " .. pkg_name)
+            local url = server .. "/apps/" .. db_version .. "/" .. pkg.remote
+            local ok, stream = pcall(socket.http.rget, url)
+            if not ok then
+                print(":: error downloading " .. pkg_name .. ": " .. tostring(stream))
+                os.exit(1)
+            end
+            local copied, err = pcall(io.copy, stream, dest)
+            if type(stream) == "userdata" then pcall(io.close, stream) end
+            if not copied then
+                print(":: error downloading " .. pkg_name .. ": " .. tostring(err))
+                os.exit(1)
+            end
+            print(":: downloaded " .. pkg_name .. " to " .. dest)
+        elseif cmd == "update" then
+            local url = server .. "/apps/" .. db_version .. "/sources.lua"
+            local ok, body = pcall(socket.http.get, url)
+            if not ok or bad_image_body(body) then
+                print(":: error updating package database: " .. tostring(body))
+                os.exit(1)
+            end
+            local written, err = pcall(io.write, body, root .. "etc/sources")
+            if not written then
+                print(":: error updating package database: " .. tostring(err))
+                os.exit(1)
+            end
+            print(":: package database updated")
+        elseif cmd == "switch" then
+            if not arg[4] then
+                print(":: usage: docker pkg " .. target .. " switch <version>")
+                os.exit(2)
+            end
+            local url = server .. "/apps/" .. arg[4] .. "/sources.lua"
+            local ok, body = pcall(socket.http.get, url)
+            if not ok or bad_image_body(body) then
+                print(":: error switching package database: " .. tostring(body))
+                os.exit(1)
+            end
+            local written, err = pcall(io.write, body, root .. "etc/sources")
+            if not written then
+                print(":: error switching package database: " .. tostring(err))
+                os.exit(1)
+            end
+            print(":: package database switched to version " .. arg[4])
+        elseif cmd == "list" then
+            local listed = mirror
+            if arg[4] == "riscv" or arg[4] == "canvas" then
+                local flag = arg[4]
+                local filtered = {}
+                for pkg_name, pkg in pairs(mirror) do
+                    if pkg[flag] then filtered[pkg_name] = pkg end
+                end
+                listed = filtered
+            end
+            print(":: available packages (" .. #listed .. "):")
+            for pkg_name, pkg in pairs(listed) do
+                print(pkg_name .. " - " .. tostring(pkg.description))
+            end
+        elseif cmd == "version" then
+            print(":: docker pkg 1.6.0 (fallback)")
+            print(":: sources for OpenTTY " .. tostring(db_version))
+            print(":: from " .. from)
+        else
+            print(PKG_USAGE)
+            os.exit(2)
+        end
+    end
 
 elseif arg[1] == "run" then
     -- Backward compat: run == pull + connect
