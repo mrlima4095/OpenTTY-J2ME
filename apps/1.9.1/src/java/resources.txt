@@ -1,0 +1,16 @@
+/
+| java /
+| | bin /
+| | | icon.png
+| | | fstab
+| | | java
+| | | sh
+| | lib/ 
+| | | yang
+| | | netkit
+| | | settings
+| | help.txt 
+| | resources.txt
+| scripts /
+| | debug.sh
+| | restore.sh
