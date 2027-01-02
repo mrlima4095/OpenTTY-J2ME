@@ -272,3 +272,4 @@
 [2026-27.1-05x02]	Richer /proc/<pid> entries (environ, cwd, exe, fd/, io, limits, statm, uptime, loadavg)
 [2026-27.1-05x03]	PATH-based command lookup in exec + fix cd into /proc/<pid>/fd (block cd into proc files)
 [2027-27.1-05x04]	New Year
+[2027-27.1-05x05]	Release 27.1 LTS
