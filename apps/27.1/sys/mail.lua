@@ -202,6 +202,12 @@ if os.getuid(user) == -1 then
     os.exit(1)
 end
 
+local me = current_user()
+if os.getuid() ~= 0 and user ~= me then
+    print("mail: permission denied")
+    os.exit(1)
+end
+
 local path = mailbox(user)
 local content = io.read(path) or ""
 local messages = split_mailbox(content)
