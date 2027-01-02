@@ -66,12 +66,15 @@ local function run_as_target()
 
     if validate then
         if target ~= "root" then os.su(username) end
+        graphics.display(previous)
         os.exit(0)
     end
 
     if edit_mode then
         local file = command_args[1]
         if not file then
+            if target ~= "root" then os.su(username) end
+            graphics.display(previous)
             print("sudo: -e requires a file")
             os.exit(2)
         end
@@ -108,6 +111,7 @@ local function run_as_target()
         j = j + 1
     end
 
+    graphics.display(previous)
     status = os.execute(cmd)
     if target ~= "root" then os.su(username) end
     os.exit(status)
@@ -128,12 +132,13 @@ graphics.handler(screen, {
     end,
     [run] = function (query)
         local status = os.su("root", query)
-        graphics.display(previous)
         if status ~= 0 then
+            graphics.display(previous)
             log_failure(username, target)
             print("Permission denied!")
             os.exit(13)
         end
+        graphics.display(previous)
         run_as_target()
     end
 })
