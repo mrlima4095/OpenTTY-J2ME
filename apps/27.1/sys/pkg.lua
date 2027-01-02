@@ -183,7 +183,33 @@ elseif arg[1] == "switch" then
         end
     else print(":: error switching package database: " .. tostring(stream)) end
 elseif arg[1] == "list" then
-    if arg[2] == "riscv" then
+    if arg[2] == "--installed" then
+        local okcore, core = pcall(require, "libcore")
+        local function is_installed(path)
+            if okcore and core and core.entries then
+                local parent = core.dirname(path)
+                local name = core.basename(path)
+                local entries = core.entries(parent)
+                for i = 1, #entries do
+                    if entries[i] == name then return true end
+                end
+                return core.exists(path)
+            end
+            return io.read(path) ~= ""
+        end
+
+        local installed = {}
+        for pkg_name, pkg in pairs(mirror) do
+            if pkg.here and is_installed(pkg.here) then
+                installed[pkg_name] = pkg
+            end
+        end
+
+        print(":: installed packages (" .. #installed .. "):")
+        for pkg_name, pkg in pairs(installed) do
+            print(pkg_name .. " - " .. pkg.description)
+        end
+    elseif arg[2] == "riscv" then
         local riscv = {}
         for pkg_name, pkg in pairs(mirror) do
             if pkg.riscv then
@@ -223,6 +249,6 @@ else
     print("   remove <package> - remove a package")
     print("   update - update the package database")
     print("   switch <version> - switch to a different package database version")
-    print("   list - list available packages")
+    print("   list [--installed|riscv|canvas] - list available or installed packages")
     print("   version - show version")
 end
