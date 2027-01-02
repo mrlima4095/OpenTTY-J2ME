@@ -539,9 +539,31 @@ public class OpenTTY extends MIDlet implements CommandListener {
         } catch (Exception e) { }
         return 1000;
     }
-    public int getUserID(String user) { return user.equals("root") ? 0 : user.equals(username) ? 1000 : userID.containsKey(user) ? ((Integer) userID.get(user)).intValue() : -1; }
+    public int getUserID(String user) {
+        if (user == null) { return -1; }
+        if (user.equals("root")) { return 0; }
+        if (username != null && user.equals(username)) { return 1000; }
+        Object id = userID.get(user);
+        if (id instanceof Integer) { return ((Integer) id).intValue(); }
+        if (id instanceof Double) { return ((Double) id).intValue(); }
+        return -1;
+    }
     public boolean isRootCaller(Hashtable scope) { return getCallerUid(scope) == 0; }
-    public String getUser(int uid) { if (uid == 0) { return "root"; } else if (uid == 1000) { return username; } for (Enumeration keys = sys.keys(); keys.hasMoreElements();) { String user = (String) keys.nextElement(); Integer id = (Integer) userID.get(user); if (id.intValue() == uid) { return user; } } return null; }
+    public String getUser(int uid) {
+        if (uid == 0) { return "root"; }
+        if (uid == 1000) { return username; }
+        for (Enumeration keys = userID.keys(); keys.hasMoreElements();) {
+            Object key = keys.nextElement();
+            if (!(key instanceof String)) { continue; }
+            String user = (String) key;
+            Object id = userID.get(user);
+            int value = -1;
+            if (id instanceof Integer) { value = ((Integer) id).intValue(); }
+            else if (id instanceof Double) { value = ((Double) id).intValue(); }
+            if (value == uid) { return user; }
+        }
+        return null;
+    }
     public static Hashtable scopeEnv(Hashtable scope) {
         Object env = scope == null ? null : scope.get("ENV");
         return env instanceof Hashtable ? (Hashtable) env : null;
