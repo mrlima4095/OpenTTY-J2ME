@@ -157,8 +157,8 @@ def fix_exec_dot_shadow(path):
     with open(path, "r", encoding="utf-8") as f:
         text = f.read()
     old = "else if ((in = open(\"/bin/\" + mainCommand, father)) != null) { status = ((Integer) popen(\"/bin/\" + mainCommand, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue(); }"
-    new = "else if (!mainCommand.equals(\".\") && (in = open(\"/bin/\" + mainCommand, father)) != null) { status = ((Integer) popen(\"/bin/\" + mainCommand, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue(); }"
-    if new in text:
+    new = "else if (!mainCommand.equals(\".\") && (program = midlet.joinpath(\"/bin/\" + mainCommand, father)) != null && midlet.canExecute(program, id) && (in = open(\"/bin/\" + mainCommand, father)) != null) {"
+    if new in text or "!mainCommand.equals(\".\") && (in = open(\"/bin/\" + mainCommand, father)) != null" in text:
         return
     assert old in text, "%s: pattern not found: exec-dot-shadow" % path
     with open(path, "w", encoding="utf-8") as f:

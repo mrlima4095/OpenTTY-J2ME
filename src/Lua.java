@@ -1839,6 +1839,19 @@ public class Lua {
         if (father != null) { father.put("_UID", String.valueOf(id)); }
         if (proc != null) { proc.uid = id; }
     }
+    // | Switch the interpreter's effective user. Root may switch freely;
+    // | everyone else must supply the target user's password.
+    private int doSu(String user, String query) {
+        if (user == null || user.length() == 0) { return 2; }
+        int target = midlet.getUserID(user);
+        if (target < 0) { return 127; }
+        if (target != id && id != 0 && !midlet.checkUserPass(user, query)) { return 13; }
+        id = target;
+        father.put("USER", user);
+        father.put("PWD", midlet.userHome(user));
+        syncUid();
+        return 0;
+    }
     private Object[] resolveTableAndKey(String varName, Hashtable scope) throws Exception {
         Object table = unwrap(scope.get(varName));
         if (table == null && globals.containsKey(varName)) table = unwrap(globals.get(varName));
@@ -2616,14 +2629,10 @@ public class Lua {
                 case GETUID: if (args.isEmpty() || args.elementAt(0) == null) { return new Double(id); } return new Double(midlet.getUserID(toLuaString(args.elementAt(0))));
                 case CHDIR: return chdir(args);
                 case SU:
-                    if (args.isEmpty()) { return gotbad(1, "su", "username and password expected"); } 
+                    if (args.isEmpty()) { return gotbad(1, "su", "username and password expected"); }
                     else {
                         String user = toLuaString(args.elementAt(0)), query = args.size() > 1 ? toLuaString(args.elementAt(1)) : null;
-                        if (user.equals(midlet.username)) { id = 1000; father.put("USER", user); father.put("PWD", "/home/"); syncUid(); return new Double(0); }
-                        else if (midlet.userID.containsKey(user)) { id = midlet.getUserID(user); father.put("USER", user); father.put("PWD", "/home/"); syncUid(); return new Double(0); }
-                        else if (query == null) { return gotbad(2, "su", "string expected, got nil"); }
-                        else if (user.equals("root") && midlet.passwd(query)) { id = 0; father.put("USER", "root"); father.put("PWD", "/home/"); syncUid(); return new Double(0); }
-                        else { return new Double(13); }
+                        return new Double(doSu(user, query));
                     }
                 case REMOVE: {
                     if (args.isEmpty()) { return gotbad(1, "remove", "string expected, got no value"); }
@@ -3854,11 +3863,50 @@ public class Lua {
                             else if (kernelArg instanceof Hashtable) {
                                 Hashtable query = (Hashtable) kernelArg;
                                 String old = (String) query.get("old"), newpw = (String) query.get("new");
+                                Object targetObj = query.get("user");
+                                String target = targetObj == null ? null : toLuaString(targetObj);
 
                                 if (old == null || newpw == null || old.equals("") || newpw.equals("")) { return new Double(2); }
-                                else if (uid == 0 || midlet.passwd(old)) { return new Double(midlet.writeRMS("OpenRMS", String.valueOf(newpw.hashCode()).getBytes(), 2)); }
-                                else { return new Double(13); }
+                                String hash = String.valueOf(newpw.hashCode());
+                                if (uid == 0) {
+                                    if (target == null || target.equals("root")) {
+                                        // Root's password stays in OpenRMS record 2.
+                                        return new Double(midlet.writeRMS("OpenRMS", hash.getBytes(), 2));
+                                    }
+                                    return new Double(midlet.setUserPass(target, hash));
+                                }
+                                String self = midlet.getUser(uid);
+                                if (target != null && !target.equals(self)) { return new Double(13); }
+                                if (self != null && midlet.checkUserPass(self, old)) { return new Double(midlet.setUserPass(self, hash)); }
+                                return new Double(13);
                             }
+                        }
+                        else if (kernelPayload.equals("chmod")) {
+                            if (!(kernelArg instanceof Hashtable)) { return new Double(2); }
+                            Hashtable query = (Hashtable) kernelArg;
+                            Object pathObj = query.get("path"), modeObj = query.get("mode");
+                            if (pathObj == null || modeObj == null) { return new Double(2); }
+                            String path = midlet.joinpath(toLuaString(pathObj), father);
+                            String mode = toLuaString(modeObj);
+                            if (path.length() == 0 || mode.length() == 0) { return new Double(2); }
+                            return new Double(midlet.chmod(path, mode, uid));
+                        }
+                        else if (kernelPayload.equals("chown")) {
+                            if (!(kernelArg instanceof Hashtable)) { return new Double(2); }
+                            Hashtable query = (Hashtable) kernelArg;
+                            Object pathObj = query.get("path"), userObj = query.get("user");
+                            if (pathObj == null || userObj == null) { return new Double(2); }
+                            String path = midlet.joinpath(toLuaString(pathObj), father);
+                            String spec = toLuaString(userObj);
+                            if (path.length() == 0 || spec.length() == 0) { return new Double(2); }
+                            return new Double(midlet.chown(path, spec, uid));
+                        }
+                        else if (kernelPayload.equals("perm")) {
+                            if (kernelArg == null) { return new Double(2); }
+                            String[] p = midlet.permFor(midlet.joinpath(toLuaString(kernelArg), father));
+                            Hashtable row = new Hashtable();
+                            row.put("owner", p[0]); row.put("gid", p[1]); row.put("mode", p[2]);
+                            return row;
                         }
                         else if (kernelPayload.equals("setsh")) {
                             if (kernelArg == null || kernelArg.equals("")) { midlet.shell = new LuaFunction(EXEC); }
@@ -3928,15 +3976,45 @@ public class Lua {
                             } else { return new Double(13); }
                         }
                         else if (kernelPayload.equals("useradd")) {
-                            if (kernelArg == null || kernelArg.equals("") || kernelArg.equals("root")) { return new Double(2); }
-                            else if (uid != 0) { return new Double(13); }
-                            else if (midlet.userID.containsKey(kernelArg)) { return new Double(128); }
-                            else { midlet.userID.put(kernelArg, new Integer(midlet.lastID + 1)); midlet.lastID++; return new Double(0); }
+                            if (uid != 0) { return new Double(13); }
+                            String name = null, pass = null, home = null, shell = null;
+                            if (kernelArg instanceof Hashtable) {
+                                Hashtable query = (Hashtable) kernelArg;
+                                Object u = query.get("user"), p = query.get("pass"), h = query.get("home"), s = query.get("shell");
+                                name = u == null ? null : toLuaString(u);
+                                pass = p == null ? null : toLuaString(p);
+                                home = h == null ? null : toLuaString(h);
+                                shell = s == null ? null : toLuaString(s);
+                            } else if (kernelArg != null) {
+                                // user[:pass[:home[:shell]]]
+                                String text = toLuaString(kernelArg);
+                                int a = text.indexOf(':');
+                                int b = a < 0 ? -1 : text.indexOf(':', a + 1);
+                                int c = b < 0 ? -1 : text.indexOf(':', b + 1);
+                                name = a < 0 ? text : text.substring(0, a);
+                                pass = a < 0 ? null : (b < 0 ? text.substring(a + 1) : text.substring(a + 1, b));
+                                home = b < 0 ? null : (c < 0 ? text.substring(b + 1) : text.substring(b + 1, c));
+                                shell = c < 0 ? null : text.substring(c + 1);
+                            }
+                            if (name == null || name.length() == 0 || name.equals("root")) { return new Double(2); }
+                            int status = midlet.addUser(name, pass == null || pass.length() == 0 ? "" : String.valueOf(pass.hashCode()), home, shell);
+                            if (status != 0) { return new Double(status); }
+                            String dir = midlet.userHome(name);
+                            midlet.mountDirPath(dir);
+                            midlet.registerVfsDir(dir);
+                            midlet.syncPermUsers();
+                            return new Double(0);
                         }
                         else if (kernelPayload.equals("userdel")) {
-                            if (kernelArg == null || kernelArg.equals("") || kernelArg.equals("root") || kernelArg.equals(midlet.username)) { return new Double(13); }
-                            else if (midlet.userID.containsKey(kernelArg)) { if (uid == 0) { midlet.userID.remove(kernelArg); return new Double(0); } else { return new Double(13); } }
-                            else { return new Double(127); }
+                            if (uid != 0) { return new Double(13); }
+                            String name = kernelArg == null ? "" : toLuaString(kernelArg);
+                            String home = midlet.userHome(name);
+                            int status = midlet.delUser(name);
+                            if (status != 0) { return new Double(status); }
+                            if (midlet.fs.containsKey(home)) { midlet.removeVirtualDir(home); }
+                            midlet.removePermRows(midlet.normPermPath(home));
+                            midlet.removePermRows("/var/mail/" + name);
+                            return new Double(0);
                         }
                         else if (kernelPayload.equals("user")) {
                             if (kernelArg == null || kernelArg.equals("") || !(kernelArg instanceof Double)) { return new Double(2); }
@@ -4521,10 +4599,12 @@ public class Lua {
 
                 if (mainCommand.equals("") || mainCommand.equals("true") || mainCommand.startsWith("#")) { }
                 else if (aliases.containsKey(mainCommand) && !builtin) { Vector payload = new Vector(); payload.addElement(((String) aliases.get(mainCommand)) + " " + argument); return exec(payload); }
-                else if (mainCommand.indexOf('/') < 0 && !mainCommand.equals(".") && (program = midlet.findProgram(mainCommand, father)) != null && (in = open(program, father)) != null) {
+                else if (mainCommand.indexOf('/') < 0 && !mainCommand.equals(".") && (program = midlet.findProgram(mainCommand, father)) != null && midlet.canExecute(program, id) && (in = open(program, father)) != null) {
                     status = ((Integer) popen(program, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue();
                 }
-                else if (!mainCommand.equals(".") && (in = open("/bin/" + mainCommand, father)) != null) { status = ((Integer) popen("/bin/" + mainCommand, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue(); }
+                else if (!mainCommand.equals(".") && (program = midlet.joinpath("/bin/" + mainCommand, father)) != null && midlet.canExecute(program, id) && (in = open("/bin/" + mainCommand, father)) != null) {
+                    status = ((Integer) popen("/bin/" + mainCommand, midlet.genpid(), argument, id, output, father, in).elementAt(0)).intValue();
+                }
                 else if (mainCommand.equals(".")) {
                     if (cmdArgs.length == 0) { }
                     else if ((in = open(midlet.joinpath(cmdArgs[0], father), father)) != null) {
@@ -4575,26 +4655,17 @@ public class Lua {
                 }
                 else if (mainCommand.equals("su")) {
                     if (cmdArgs.length == 0) {
-                        if (id == 0) { id = 1000; father.put("USER", midlet.username); syncUid(); }
+                        if (id == 0) { doSu(midlet.username, null); }
                         else { suPrompt(); }
                     }
-                    else if (cmdArgs[0].equals("root")) {
-                        if (cmdArgs.length >= 2) {
-                            if (midlet.passwd(cmdArgs[1])) { id = 0; father.put("USER", "root"); syncUid(); }
-                            else { midlet.print("Permission denied!", output, id, father); status = 13; }
-                        } else {
-                            suPrompt();
-                        }
-                    }
                     else if (cmdArgs.length == 1) {
-                        if (midlet.userID.containsKey(cmdArgs[0])) {
-                            id = midlet.getUserID(cmdArgs[0]);
-                            father.put("USER", cmdArgs[0]);
-                            syncUid();
-                        } else {
-                            midlet.print("Permission denied!", output, id, father);
-                            status = 13;
-                        }
+                        int result = doSu(cmdArgs[0], null);
+                        if (result == 13 && cmdArgs[0].equals("root")) { suPrompt(); }
+                        else if (result != 0) { midlet.print("Permission denied!", output, id, father); status = 13; }
+                    }
+                    else if (cmdArgs.length == 2) {
+                        int result = doSu(cmdArgs[0], cmdArgs[1]);
+                        if (result != 0) { midlet.print("Permission denied!", output, id, father); status = 13; }
                     }
                     else {
                         midlet.print("su: usage: su [username] [passwd]", output, id, father);
@@ -4816,16 +4887,44 @@ public class Lua {
                 }
             }
             else if (midlet.vfsDirIndex(pwd) != -1) { Vector files = midlet.listVfsFiles(pwd); for (int i = 0; i < files.size(); i++) { list.put(new Double(index++), files.elementAt(i)); } }
-            else if (pwd.equals("/home/")) { 
-                String[] files = RecordStore.listRecordStores(); 
-                if (files != null) { 
-                    for (int i = 0; i < files.length; i++) {
-                        if (files[i].startsWith("OpenRMS")) { continue; }
-                        String name = files[i];
-                        if (midlet.homeStoreIsDirectory(name)) { name = name + "/"; }
-                        list.put(new Double(index), name); index++;
+            else if (pwd.equals("/home/")) {
+                // /home lists user folders from /etc/passwd plus legacy folder
+                // markers; the primary user's plain RMS files live one level down.
+                for (Enumeration keys = midlet.passwdEntries.keys(); keys.hasMoreElements();) {
+                    String name = (String) keys.nextElement();
+                    String[] e = (String[]) midlet.passwdEntries.get(name);
+                    if (e == null || e.length < 5) { continue; }
+                    String home = midlet.normPermPath(e[4]);
+                    if (home.startsWith("/home/") && home.indexOf('/', 6) < 0) {
+                        list.put(new Double(index++), name + "/");
                     }
-                } 
+                }
+                String[] files = RecordStore.listRecordStores();
+                if (files != null) {
+                    for (int i = 0; i < files.length; i++) {
+                        if (files[i].startsWith("OpenRMS") || files[i].indexOf('/') >= 0) { continue; }
+                        if (midlet.homeStoreIsDirectory(files[i]) && !list.contains(files[i] + "/")) {
+                            list.put(new Double(index++), files[i] + "/");
+                        }
+                    }
+                }
+            }
+            else if (midlet.primaryHome() != null && pwd.startsWith(midlet.primaryHome())) {
+                String[] files = RecordStore.listRecordStores();
+                if (files != null) {
+                    for (int i = 0; i < files.length; i++) {
+                        if (files[i].startsWith("OpenRMS") || files[i].indexOf('/') >= 0) { continue; }
+                        list.put(new Double(index++), midlet.homeStoreIsDirectory(files[i]) ? files[i] + "/" : files[i]);
+                    }
+                }
+                Vector vfs = midlet.listVfsFiles(pwd);
+                for (int i = 0; i < vfs.size(); i++) {
+                    if (!list.contains(vfs.elementAt(i))) { list.put(new Double(index++), vfs.elementAt(i)); }
+                }
+            }
+            else if (pwd.startsWith("/home/")) {
+                Vector vfs = midlet.listVfsFiles(pwd);
+                for (int i = 0; i < vfs.size(); i++) { list.put(new Double(index++), vfs.elementAt(i)); }
             }
             
             if (midlet.fs.containsKey(pwd)) {
@@ -4838,30 +4937,15 @@ public class Lua {
                     if (!seen) { list.put(new Double(index), entry); index++; }
                 }
             }
-            // /home/<dir>/ subdirs are mounted in fs as "name/"; make sure they
-            // also appear when listing /home even if recordstore listing missed
-            // the marker or a stale plain name slipped in.
-            if (pwd.equals("/home/")) {
-                Vector struct = (Vector) midlet.fs.get("/home/");
-                if (struct != null) {
-                    for (int i = 0; i < struct.size(); i++) {
-                        String entry = (String) struct.elementAt(i);
-                        boolean seen = false;
-                        String plain = entry.endsWith("/") ? entry.substring(0, entry.length() - 1) : entry;
-                        for (Enumeration keys = list.keys(); keys.hasMoreElements();) {
-                            Object k = keys.nextElement();
-                            String v = (String) list.get(k);
-                            if (entry.equals(v) || plain.equals(v)) {
-                                // normalize plain name to "name/" when it's a mounted dir
-                                if (entry.endsWith("/") && plain.equals(v)) { list.put(k, entry); }
-                                seen = true; break;
-                            }
-                        }
-                        if (!seen) { list.put(new Double(index), entry); index++; }
-                    }
-                }
+
+            if (!midlet.canRead(pwd, id)) { return new Hashtable(); }
+            Vector hidden = new Vector();
+            for (Enumeration keys = list.keys(); keys.hasMoreElements();) {
+                Object k = keys.nextElement();
+                String child = pwd + (String) list.get(k);
+                if (!midlet.canRead(child, id)) { hidden.addElement(k); }
             }
-            
+            for (int i = 0; i < hidden.size(); i++) { list.remove(hidden.elementAt(i)); }
             return list;
         }
 
@@ -5093,6 +5177,7 @@ public class Lua {
                         } else {
                             id = 0;
                             father.put("USER", "root");
+                            father.put("PWD", "/root/");
                             syncUid();
                         }
                     }

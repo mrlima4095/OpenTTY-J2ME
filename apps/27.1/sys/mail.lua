@@ -146,6 +146,15 @@ while i <= #arg do
     i = i + 1
 end
 
+if list or queue then
+    -- Listing mailboxes and queue counts reveals other users' mail activity;
+    -- restrict those administrative views to root.
+    if os.getuid() ~= 0 then
+        print("mail: permission denied")
+        os.exit(1)
+    end
+end
+
 if list then
     local users = list_users()
     if #users == 0 then

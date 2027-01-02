@@ -274,3 +274,4 @@
 [2027-27.1-05x04]	New Year
 [2027-27.1-05x05]	Release 27.1 LTS
 [2027-27.1-05x06]	OpenTTY Suite Case
+[2027-27.1.1-05x07]	Persistent /etc/passwd users, user home folders, /etc/permissions with chmod/chown

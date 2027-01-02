@@ -13,6 +13,8 @@ return {
         ["c4cc"] = { remote = "dev/c4/c4cc", here = "/bin/c4cc", depends = { "lib_lcdui", "lib_opentty" }, riscv = true, description = "Small on-device C subset compiler" },
         ["cal"] = { remote = "file/cal", here = "/bin/cal", riscv = true, description = "Print a calendar" },
         ["chroot"] = { remote = "sys/chroot.lua", here = "/bin/chroot", description = "Change to a real File System" },
+        ["chmod"] = { remote = "file/chmod.lua", here = "/bin/chmod", depends = { "libcore" }, description = "Change file permissions (octal or symbolic)" },
+        ["chown"] = { remote = "file/chown.lua", here = "/bin/chown", depends = { "libcore" }, description = "Change file owner and group" },
         ["cp"] = { remote = "file/copy.lua", here = "/bin/cp", depends = { "libcore" }, description = "Copy files and directories (-r, smart destination)" },
         ["cut"] = { remote = "file/cut.lua", here = "/bin/cut", description = "Cut out selected fields or characters from lines" },
         ["cfgtool"] = { remote = "file/cfgtool", here = "/bin/cfgtool", depends = { "libconf", "libstr" }, riscv = true, description = "INI-style key=value configuration editor (libconf)" },

@@ -1253,24 +1253,18 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         String user = uiString(userPtr);
         String pass = passPtr == 0 ? null : uiString(passPtr);
         if (midlet == null) { return -1; }
-        if (user.equals(midlet.username)) {
-            id = 1000; if (scope != null) { scope.put("USER", user); scope.put("PWD", "/home/"); scope.put("_UID", "1000"); }
-            if (proc != null) { proc.uid = id; }
-            return 0;
+        int target = midlet.getUserID(user);
+        if (target < 0) { return -2; }
+        // Root may switch freely; everyone else needs the target's password.
+        if (target != id && id != 0 && !midlet.checkUserPass(user, pass)) { return -13; }
+        id = target;
+        if (scope != null) {
+            scope.put("USER", user);
+            scope.put("PWD", midlet.userHome(user));
+            scope.put("_UID", String.valueOf(id));
         }
-        if (midlet.userID != null && midlet.userID.containsKey(user)) {
-            id = ((Integer) midlet.userID.get(user)).intValue();
-            if (scope != null) { scope.put("USER", user); scope.put("PWD", "/home/"); scope.put("_UID", String.valueOf(id)); }
-            if (proc != null) { proc.uid = id; }
-            return 0;
-        }
-        if (pass == null) { return -22; }
-        if (user.equals("root") && midlet.passwd(pass)) {
-            id = 0; if (scope != null) { scope.put("USER", "root"); scope.put("PWD", "/home/"); scope.put("_UID", "0"); }
-            if (proc != null) { proc.uid = id; }
-            return 0;
-        }
-        return 13;
+        if (proc != null) { proc.uid = id; }
+        return 0;
     }
     private int procRequest(int targetPtr, int payloadPtr, int argPtr, int outBuf) {
         if (targetPtr == 0 || payloadPtr == 0) { return -22; }
@@ -3649,6 +3643,8 @@ public class ELF implements CommandListener, ItemCommandListener, ItemStateListe
         StringBuffer argsStr = new StringBuffer();
         for (i = 1; i < argsVec.size(); i++) { if (i > 1) argsStr.append(" "); argsStr.append((String) argsVec.elementAt(i)); }
         try {
+            String fullPath = midlet.joinpath(path, scope);
+            if (!midlet.canExecute(fullPath, id)) { registers[REG_A0] = -13; return; }
             InputStream is = midlet.getInputStream(path, scope);
             if (is == null) { registers[REG_A0] = -2; return; }
 

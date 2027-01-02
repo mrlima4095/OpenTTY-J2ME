@@ -20,9 +20,9 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public Runtime runtime = Runtime.getRuntime();
     public Object shell = null;
     // |
-    public Hashtable fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable(), passwdEntries = new Hashtable();
+    public Hashtable fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), passwdEntries = new Hashtable(), permEntries = new Hashtable();
     // |
-    public String username = loadRMS("OpenRMS", 1), build = "2027-27.1-05x06", chroot = "";
+    public String username = loadRMS("OpenRMS", 1), build = "2027-27.1.1-05x07", chroot = "";
     public static String passwd() { return loadRMS("OpenRMS", 2); }
     public static boolean passwd(String query) { return query != null && String.valueOf(query.hashCode()).equals(loadRMS("OpenRMS", 2)); }
     //
@@ -247,15 +247,17 @@ public class OpenTTY extends MIDlet implements CommandListener {
     }
     public void Boot(String root, String init) {
         try {
-            restoreHomeDirs(); loadPasswd();
-
+            loadPasswd();
+            loadPerms();
+            restoreVfsMounts();
+            restoreHomeDirs();
             String[] parts = splitArgs(init != null ? init : "");
             String program = parts.length > 0 ? parts[0] : init;
             Hashtable args = new Hashtable(); args.put(new Double(0), program);
             for (int i = 1; i < parts.length; i++) { args.put(new Double(i), parts[i]); }
             String r = (root == null || root.length() == 0) ? "/" : root;
             chroot = r.equals("/") ? "" : r;
-            globals.put("ENV", new Hashtable()); globals.put("PWD", "/home/"); globals.put("USER", "root"); globals.put("ROOT", r); globals.put("ALIAS", new Hashtable()); userID.put(username, new Integer(1000));
+            globals.put("ENV", new Hashtable()); globals.put("PWD", "/home/"); globals.put("USER", "root"); globals.put("ROOT", r); globals.put("ALIAS", new Hashtable());
 
             Process proc = new Process(this, "init", program, "root", 0, "1", new StringBuffer(), globals);
 
@@ -533,23 +535,20 @@ public class OpenTTY extends MIDlet implements CommandListener {
         return 0;
     }
 
-    public int getUserID(String user) {
-        if (user == null) { return -1; }
-        if (user.equals("root")) { return 0; }
-        Object id = userID.get(user);
-        if (id instanceof Integer) { return ((Integer) id).intValue(); }
-        if (id instanceof Double) { return ((Double) id).intValue(); }
-        String[] e = (String[]) passwdEntries.get(user);
-        if (e != null) { try { return Integer.parseInt(e[1]); } catch (Exception ex) { } }
-        if (username != null && user.equals(username)) { return 1000; }
-        return -1;
-    }
     public int getCallerUid(Hashtable scope) {
         try {
             if (scope != null && scope.containsKey("_UID")) { return Integer.parseInt(String.valueOf(scope.get("_UID"))); }
             if (scope != null && scope.containsKey("USER")) { int u = getUserID((String) scope.get("USER")); if (u != -1) { return u; } }
         } catch (Exception e) { }
         return 1000;
+    }
+    public int getUserID(String user) {
+        if (user == null) { return -1; }
+        if (user.equals("root")) { return 0; }
+        String[] e = (String[]) passwdEntries.get(user);
+        if (e != null) { try { return Integer.parseInt(e[1]); } catch (Exception ex) { } }
+        if (username != null && user.equals(username)) { return 1000; }
+        return -1;
     }
     public boolean isRootCaller(Hashtable scope) { return getCallerUid(scope) == 0; }
     public String getUser(int uid) {
@@ -564,10 +563,12 @@ public class OpenTTY extends MIDlet implements CommandListener {
     }
 
     // | /etc/passwd rows: { hash, uid, gid, GECOS, home, shell }
-    // | Bootstrapped from OpenRMS (1 = primary user, 2 = root password hash).
-    // | The OpenRMS hash stays the root authority; the primary user gets a copy
-    // | in /etc/passwd and can change their own password later.
-    public String[] passwdEntry(String user) { return user == null ? null : (String[]) passwdEntries.get(user); }
+    // | The only persistent user table. OpenRMS record 2 remains the root
+    // | password authority; the primary user gets a copy on first boot and can
+    // | change their own password independently afterwards.
+    public String[] passwdEntry(String user) {
+        return user == null ? null : (String[]) passwdEntries.get(user);
+    }
     public String userHash(String user) {
         if (user == null) { return null; }
         if (user.equals("root")) { return passwd(); }
@@ -578,9 +579,45 @@ public class OpenTTY extends MIDlet implements CommandListener {
         String hash = userHash(user);
         return query != null && hash != null && hash.length() > 0 && String.valueOf(query.hashCode()).equals(hash);
     }
+    public String userHome(String user) {
+        if (user == null || user.equals("root")) { return "/root/"; }
+        String[] e = (String[]) passwdEntries.get(user);
+        String home = e == null || e.length < 5 || e[4] == null || e[4].length() == 0 ? "/home/" + user : e[4];
+        return home.endsWith("/") ? home : home + "/";
+    }
+    public String primaryHome() {
+        return username != null && username.length() > 0 && !username.equals("root") ? "/home/" + username + "/" : null;
+    }
+    public int addUser(String name, String hash) { return addUser(name, hash, null, null); }
+    // | Create a user with an optional custom home directory and login shell.
+    // | Defaults: /home/<user> and /bin/xterm (the MIDlet terminal).
+    public int addUser(String name, String hash, String home, String shell) {
+        if (name == null || name.length() == 0 || name.equals("root") || name.equals(username)
+            || name.indexOf(':') >= 0 || name.indexOf('/') >= 0) { return 2; }
+        if (passwdEntries.containsKey(name)) { return 128; }
+        String dir = home == null || home.trim().length() == 0 ? "/home/" + name : normPermPath(home.trim());
+        String sh = shell == null || shell.trim().length() == 0 ? "/bin/xterm" : shell.trim();
+        if (!dir.startsWith("/") || dir.indexOf("..") >= 0 || !sh.startsWith("/") || sh.indexOf(':') >= 0) { return 2; }
+        String uid = String.valueOf(lastID);
+        passwdEntries.put(name, new String[] { hash == null ? "" : hash, uid, uid, "", dir, sh });
+        lastID++;
+        return savePasswd();
+    }
+    public int delUser(String name) {
+        if (name == null || name.length() == 0 || name.equals("root") || name.equals(username)) { return 13; }
+        if (!passwdEntries.containsKey(name)) { return 127; }
+        passwdEntries.remove(name);
+        return savePasswd();
+    }
+    public int setUserPass(String name, String hash) {
+        if (name == null || name.length() == 0) { return 2; }
+        String[] e = (String[]) passwdEntries.get(name);
+        if (e == null) { return 127; }
+        e[0] = hash == null ? "" : hash;
+        return savePasswd();
+    }
     public void loadPasswd() {
         passwdEntries = new Hashtable();
-        userID = new Hashtable();
         byte[] raw = readVfsFile("/etc/passwd");
         String content = raw == null ? "" : new String(raw);
         String[] lines = split(content, '\n');
@@ -595,38 +632,248 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 int uid = Integer.parseInt(cols[2].trim());
                 int gid = Integer.parseInt(cols[3].trim());
                 if (name.length() == 0 || name.equals("root") || uid < 0 || gid < 0) { continue; }
-                String[] entry = new String[] { cols[1].trim(), String.valueOf(uid), String.valueOf(gid), cols[4], cols[5], cols[6] };
+                String home = normPermPath(cols[5].trim());
+                String shell = cols[6].trim();
+                if (!home.startsWith("/") || home.indexOf("..") >= 0 || !shell.startsWith("/")) { continue; }
+                String[] entry = new String[] { cols[1].trim(), String.valueOf(uid), String.valueOf(gid), cols[4], home, shell };
                 passwdEntries.put(name, entry);
-                userID.put(name, new Integer(uid));
                 if (uid > max) { max = uid; }
             } catch (Exception e) { }
         }
         lastID = max + 1;
-
         boolean changed = false;
-        if (!passwdEntries.containsKey("root")) { changed = true; }
         if (username != null && username.length() > 0 && !username.equals("root") && !passwdEntries.containsKey(username)) {
             passwdEntries.put(username, new String[] { passwd(), "1000", "1000", "", "/home/" + username, "/bin/xterm" });
-            userID.put(username, new Integer(1000));
             changed = true;
         }
         if (changed || raw == null) { savePasswd(); }
     }
-    public void savePasswd() {
+    public int savePasswd() {
         StringBuffer out = new StringBuffer();
         out.append("root:").append(passwd()).append(":0:0::/root:/bin/xterm\n");
         for (Enumeration keys = passwdEntries.keys(); keys.hasMoreElements();) {
             String name = (String) keys.nextElement();
-            if (name.equals("root")) { continue; }
             String[] e = (String[]) passwdEntries.get(name);
             if (e == null) { continue; }
             out.append(name).append(':').append(e[0]).append(':').append(e[1]).append(':').append(e[2])
                .append(':').append(e[3]).append(':').append(e[4]).append(':').append(e[5]).append('\n');
         }
-        byte[] data = out.toString().getBytes();
-        writeVfsFile("/etc/passwd", data);
+        return writeVfsFile("/etc/passwd", out.toString().getBytes());
     }
 
+    // | /etc/permissions rows: { owner_uid, gid, mode } with mode as octal text.
+    // | Longest matching ancestor wins; root bypasses the mode bits.
+    public String normPermPath(String path) {
+        if (path == null) { return "/"; }
+        while (path.length() > 1 && path.endsWith("/")) { path = path.substring(0, path.length() - 1); }
+        return path.length() == 0 ? "/" : path;
+    }
+    public String formatMode(int mode) {
+        String oct = Integer.toOctalString(mode & 07777);
+        while (oct.length() < 4) { oct = "0" + oct; }
+        return oct;
+    }
+    public int parseMode(String mode) {
+        try { return Integer.parseInt(mode.trim(), 8) & 07777; } catch (Exception e) { return -1; }
+    }
+    public int parseUid(String value, int fallback) {
+        try { return Integer.parseInt(value.trim()); } catch (Exception e) { return fallback; }
+    }
+    public boolean isPermDir(String path) {
+        String key = normPermPath(path);
+        if (key.equals("/") || key.equals("/bin") || key.equals("/etc") || key.equals("/lib") || key.equals("/boot")
+            || key.equals("/home") || key.equals("/tmp") || key.equals("/mnt") || key.equals("/dev")
+            || key.equals("/proc") || key.equals("/root") || key.equals("/var") || key.equals("/var/mail")) { return true; }
+        return fs.containsKey(key + "/");
+    }
+    public String[] permFor(String path) { return permFor(path, isPermDir(path)); }
+    public String[] permFor(String path, boolean dir) {
+        String key = normPermPath(path);
+        String[] exact = (String[]) permEntries.get(key);
+        if (exact != null) { return exact; }
+        // Mailboxes belong to their user by default so sendmail can deliver
+        // without being able to read another user's mail.
+        if (key.startsWith("/var/mail/")) {
+            String user = key.substring(10);
+            int slash = user.indexOf('/');
+            if (slash >= 0) { user = user.substring(0, slash); }
+            int uid = getUserID(user);
+            if (uid >= 0) { return new String[] { String.valueOf(uid), String.valueOf(uid), "0600" }; }
+        }
+        int slash = key.lastIndexOf('/');
+        while (slash > 0) {
+            key = key.substring(0, slash);
+            String[] found = (String[]) permEntries.get(key);
+            if (found != null) {
+                // Files inherit their directory's mode minus execute bits,
+                // except in the system executable directories.
+                int mode = parseMode(found[2]);
+                if (!dir && !key.equals("/bin") && !key.equals("/lib") && !key.equals("/boot")) {
+                    return new String[] { found[0], found[1], formatMode(mode & 0666) };
+                }
+                return found;
+            }
+            slash = key.lastIndexOf('/');
+        }
+        return new String[] { "0", "0", "0755" };
+    }
+    public boolean canBit(String path, int uid, int bit) { return canBit(path, uid, bit, isPermDir(path)); }
+    public boolean canBit(String path, int uid, int bit, boolean dir) {
+        if (uid == 0) { return true; }
+        String[] p = permFor(path, dir);
+        int mode = parseMode(p[2]);
+        int owner = parseUid(p[0], 0), gid = parseUid(p[1], 0);
+        int bits = uid == owner ? ((mode >> 6) & 7) : (gid == uid ? ((mode >> 3) & 7) : (mode & 7));
+        return (bits & bit) == bit;
+    }
+    public boolean canTraverse(String path, int uid) {
+        if (uid == 0) { return true; }
+        String key = normPermPath(path);
+        int slash = key.lastIndexOf('/');
+        while (slash > 0) {
+            key = key.substring(0, slash);
+            if (!canBit(key, uid, 1, true)) { return false; }
+            slash = key.lastIndexOf('/');
+        }
+        return true;
+    }
+    public boolean canRead(String path, int uid) { return canTraverse(path, uid) && canBit(path, uid, 4); }
+    public boolean canExecute(String path, int uid) { return !isPermDir(path) && canTraverse(path, uid) && canBit(path, uid, 1); }
+    public boolean canWrite(String path, int uid) {
+        if (uid == 0) { return true; }
+        String key = normPermPath(path);
+        int slash = key.lastIndexOf('/');
+        String parent = slash <= 0 ? "/" : key.substring(0, slash);
+        if (!canTraverse(parent, uid) || !canBit(parent, uid, 2, true)) { return false; }
+        if (permEntries.containsKey(key) && !canBit(key, uid, 2)) { return false; }
+        return true;
+    }
+    public boolean canDelete(String path, int uid) {
+        if (!canWrite(path, uid)) { return false; }
+        if (uid == 0) { return true; }
+        String key = normPermPath(path);
+        int slash = key.lastIndexOf('/');
+        String parent = slash <= 0 ? "/" : key.substring(0, slash);
+        String[] pp = permFor(parent, true);
+        if ((parseMode(pp[2]) & 01000) != 0) {
+            int fileOwner = parseUid(permFor(key)[0], 0), dirOwner = parseUid(pp[0], 0);
+            if (uid != fileOwner && uid != dirOwner) { return false; }
+        }
+        return true;
+    }
+    public int chmod(String path, String mode, int uid) {
+        String key = normPermPath(path);
+        int m = parseMode(mode);
+        if (m < 0) { return 22; }
+        String[] own = (String[]) permEntries.get(key);
+        if (own == null) { own = permFor(key); }
+        if (uid != 0 && uid != parseUid(own[0], 0)) { return 13; }
+        permEntries.put(key, new String[] { own[0], own[1], formatMode(m) });
+        return savePerms();
+    }
+    public int chown(String path, String spec, int uid) {
+        if (uid != 0) { return 13; }
+        String key = normPermPath(path);
+        String[] own = (String[]) permEntries.get(key);
+        if (own == null) { own = permFor(key); }
+        int owner = parseUid(own[0], 0), gid = parseUid(own[1], 0);
+        int colon = spec.indexOf(':');
+        String userPart = colon >= 0 ? spec.substring(0, colon) : spec;
+        String groupPart = colon >= 0 ? spec.substring(colon + 1) : null;
+        if (userPart.length() > 0) {
+            int u = getUserID(userPart);
+            if (u < 0) {
+                try { u = Integer.parseInt(userPart); } catch (Exception e) { return 127; }
+            }
+            owner = u;
+            if (groupPart == null) { gid = u; }
+        }
+        if (groupPart != null && groupPart.length() > 0) {
+            int g = getUserID(groupPart);
+            if (g < 0) {
+                try { g = Integer.parseInt(groupPart); } catch (Exception e) { return 127; }
+            }
+            gid = g;
+        }
+        permEntries.put(key, new String[] { String.valueOf(owner), String.valueOf(gid), formatMode(parseMode(own[2])) });
+        return savePerms();
+    }
+    public void removePermRows(String prefix) {
+        Vector dead = new Vector();
+        for (Enumeration e = permEntries.keys(); e.hasMoreElements();) {
+            String key = (String) e.nextElement();
+            if (key.equals(prefix) || key.startsWith(prefix + "/")) { dead.addElement(key); }
+        }
+        for (int i = 0; i < dead.size(); i++) { permEntries.remove(dead.elementAt(i)); }
+        if (!dead.isEmpty()) { savePerms(); }
+    }
+    public void syncPermUsers() {
+        boolean changed = false;
+        for (Enumeration keys = passwdEntries.keys(); keys.hasMoreElements();) {
+            String name = (String) keys.nextElement();
+            String[] e = (String[]) passwdEntries.get(name);
+            if (e == null || e.length < 5) { continue; }
+            String home = normPermPath(e[4]);
+            if (home.startsWith("/") && home.length() > 1 && !permEntries.containsKey(home)) {
+                permEntries.put(home, new String[] { e[1], e[2], "0700" });
+                changed = true;
+            }
+        }
+        if (changed) { savePerms(); }
+    }
+    public void loadPerms() {
+        permEntries = new Hashtable();
+        byte[] raw = readVfsFile("/etc/permissions");
+        String content = raw == null ? "" : new String(raw);
+        String[] lines = split(content, '\n');
+        int count = 0;
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.length() == 0 || line.startsWith("#")) { continue; }
+            String[] cols = split(line, ' ');
+            Vector parts = new Vector();
+            for (int j = 0; j < cols.length; j++) { if (cols[j].length() > 0) { parts.addElement(cols[j]); } }
+            if (parts.size() < 4) { continue; }
+            int mode = parseMode((String) parts.elementAt(3));
+            if (mode < 0) { continue; }
+            permEntries.put(normPermPath((String) parts.elementAt(0)),
+                new String[] { (String) parts.elementAt(1), (String) parts.elementAt(2), formatMode(mode) });
+            count++;
+        }
+        if (count == 0) {
+            permEntries.put("/", new String[] { "0", "0", "0755" });
+            permEntries.put("/bin", new String[] { "0", "0", "0755" });
+            permEntries.put("/etc", new String[] { "0", "0", "0755" });
+            permEntries.put("/etc/passwd", new String[] { "0", "0", "0644" });
+            permEntries.put("/etc/permissions", new String[] { "0", "0", "0644" });
+            permEntries.put("/lib", new String[] { "0", "0", "0755" });
+            permEntries.put("/boot", new String[] { "0", "0", "0755" });
+            permEntries.put("/root", new String[] { "0", "0", "0700" });
+            permEntries.put("/home", new String[] { "0", "0", "0755" });
+            permEntries.put("/dev", new String[] { "0", "0", "0777" });
+            permEntries.put("/mnt", new String[] { "0", "0", "0777" });
+            permEntries.put("/tmp", new String[] { "0", "0", "1777" });
+            permEntries.put("/var/mail", new String[] { "0", "0", "1777" });
+            savePerms();
+        }
+        syncPermUsers();
+    }
+    public int savePerms() {
+        String[] keys = new String[permEntries.size()];
+        int n = 0;
+        for (Enumeration e = permEntries.keys(); e.hasMoreElements();) { keys[n++] = (String) e.nextElement(); }
+        for (int i = 1; i < n; i++) {
+            String k = keys[i]; int j = i - 1;
+            while (j >= 0 && keys[j].compareTo(k) > 0) { keys[j + 1] = keys[j]; j--; }
+            keys[j + 1] = k;
+        }
+        StringBuffer out = new StringBuffer("# path owner gid mode (octal)\n");
+        for (int i = 0; i < n; i++) {
+            String[] p = (String[]) permEntries.get(keys[i]);
+            out.append(keys[i]).append(' ').append(p[0]).append(' ').append(p[1]).append(' ').append(p[2]).append('\n');
+        }
+        return writeVfsFile("/etc/permissions", out.toString().getBytes());
+    }
     public static Hashtable scopeEnv(Hashtable scope) {
         Object env = scope == null ? null : scope.get("ENV");
         return env instanceof Hashtable ? (Hashtable) env : null;
@@ -758,7 +1005,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         if (stdout == null) { }
         else if (stdout instanceof StringItem) { String current = ((StringItem) stdout).getText(), output = current == null || current.length() == 0 ? message : current + separator + message; ((StringItem) stdout).setText(output); }
         else if (stdout instanceof StringBuffer) { ((StringBuffer) stdout).append(separator).append(message); }
-        else if (stdout instanceof String) { String current = read((String) stdout, scope); write((String) stdout, (current == null || current.length() == 0 ? "" : current + separator) + message, 1000, scope); }
+        else if (stdout instanceof String) { String current = read((String) stdout, scope); write((String) stdout, (current == null || current.length() == 0 ? "" : current + separator) + message, getCallerUid(scope), scope); }
         else if (stdout instanceof OutputStream) { try { ((OutputStream) stdout).write((message + separator).getBytes()); ((OutputStream) stdout).flush(); } catch (Exception e) { } }
     }
     // | RMS Basic
@@ -767,17 +1014,17 @@ public class OpenTTY extends MIDlet implements CommandListener {
     // | Write
     public int write(String filename, String data, int id, Hashtable scope) { return write(filename, data.getBytes(), id, scope); }
     public int write(String filename, byte[] data, int id, Hashtable scope) {
-        if ((filename = redirect(solvepath(filename, scope))) == null || filename.length() == 0) { return 2; } 
-        else if (filename.startsWith("/mnt/")) { FileConnection fs = null; OutputStream out = null; try { fs = (FileConnection) Connector.open("file:///" + filename.substring(5), Connector.READ_WRITE); if (!fs.exists()) { fs.create(); } out = fs.openOutputStream(); out.write(data); out.flush(); } catch (Exception e) { return (e instanceof SecurityException) ? 13 : 1; } finally { try { if (out != null) { out.close(); } } catch (Exception e) { } try { if (fs != null) { fs.close(); } } catch (Exception e) { } } } 
+        if ((filename = redirect(solvepath(filename, scope))) == null || filename.length() == 0) { return 2; }
+        int caller = (scope != null && scope.containsKey("_UID")) ? getCallerUid(scope) : id;
+        if (!canWrite(filename, caller)) { return 13; }
+        if (filename.startsWith("/mnt/")) { FileConnection fs = null; OutputStream out = null; try { fs = (FileConnection) Connector.open("file:///" + filename.substring(5), Connector.READ_WRITE); if (!fs.exists()) { fs.create(); } out = fs.openOutputStream(); out.write(data); out.flush(); } catch (Exception e) { return (e instanceof SecurityException) ? 13 : 1; } finally { try { if (out != null) { out.close(); } } catch (Exception e) { } try { if (fs != null) { fs.close(); } } catch (Exception e) { } } } 
         else if (filename.startsWith("/home/")) {
-            String rel = filename.substring(6);
-            if (rel.length() == 0 || rel.endsWith("/")) { return 2; }
-
-            if (rel.indexOf('/') < 0) {
-                if (homeStoreIsDirectory(rel)) { return 21; }
-                return writeRMS(rel, data, 1);
+            if (filename.endsWith("/")) { return 2; }
+            String rms = homeRmsName(filename);
+            if (rms != null) {
+                if (homeStoreIsDirectory(rms)) { return 21; }
+                return writeRMS(rms, data, 1);
             }
-
             String parent = filename.substring(0, filename.lastIndexOf('/'));
             if (!isHomeDirectory(parent)) { return 127; }
             return writeVfsFile(filename, data);
@@ -789,8 +1036,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
             String name = slash < 0 ? filename : filename.substring(slash + 1);
             int index = vfsDirIndex(dir);
 
-            if (name.equals("") || index == -1) { return 2; } 
-            else if (id != 0 && (filename.startsWith("/bin/") || filename.startsWith("/etc/") || filename.startsWith("/lib/") || filename.startsWith("/root/") || filename.startsWith("/boot/"))) { return 13; }
+            if (name.equals("") || index == -1) { return 2; }
             else {
                 if (index >= 6) { registerVfsDir(dir); }
                 int result = writeVfsFile(full, data);
@@ -804,30 +1050,28 @@ public class OpenTTY extends MIDlet implements CommandListener {
         return 0; 
     }
     public int deleteFile(String filename, int id, Hashtable scope) { 
-        if ((filename = redirect(solvepath(filename, scope))) == null || filename.length() == 0) { return 2; } 
-        else if (filename.startsWith("/home/")) { 
-            String rel = filename.substring(6);
-            while (rel.length() > 0 && rel.endsWith("/")) { rel = rel.substring(0, rel.length() - 1); }
-            if (rel.length() == 0) { return 2; }
-            if (rel.equals("OpenRMS")) { return 13; } 
-
-            String target = "/home/" + rel;
-            if (fs.containsKey(target + "/")) { return removeVirtualDir(target); }
-
-            if (rel.indexOf('/') >= 0) {
-                int vfsStatus = deleteVfsFile(target);
-                return vfsStatus == 5 ? 127 : vfsStatus;
+        if ((filename = redirect(solvepath(filename, scope))) == null || filename.length() == 0) { return 2; }
+        String target = normPermPath(filename);
+        String home = primaryHome();
+        if (home != null && target.equals(normPermPath(home))) { return 13; }
+        if (!canDelete(target, id)) { return 13; }
+        if (target.startsWith("/home/")) { 
+            String rms = homeRmsName(target);
+            if (rms != null) {
+                if (rms.equals("OpenRMS") || rms.startsWith("OpenRMS-")) { return 13; }
+                int status;
+                try { RecordStore.deleteRecordStore(rms); status = 0; }
+                catch (RecordStoreNotFoundException e) { status = 127; }
+                catch (Exception e) { status = 1; }
+                return status;
             }
-
-            int status;
-            try { RecordStore.deleteRecordStore(rel); status = 0; }
-            catch (RecordStoreNotFoundException e) { status = 127; }
-            catch (Exception e) { status = 1; }
-            return status;
+            if (fs.containsKey(target + "/")) { return removeVirtualDir(target); }
+            int vfsStatus = deleteVfsFile(target);
+            return vfsStatus == 5 ? 127 : vfsStatus;
         }
-        else if (filename.startsWith("/mnt/")) { 
+        else if (target.startsWith("/mnt/")) { 
             try { 
-                FileConnection CONN = (FileConnection) Connector.open("file:///" + filename.substring(5), Connector.READ_WRITE); 
+                FileConnection CONN = (FileConnection) Connector.open("file:///" + target.substring(5), Connector.READ_WRITE); 
                 if (CONN.exists()) { CONN.delete(); } 
                 else { return 127; } 
                 
@@ -835,17 +1079,13 @@ public class OpenTTY extends MIDlet implements CommandListener {
             } 
             catch (Exception e) { return e instanceof SecurityException ? 13 : 1; } 
         }
-        else if (filename.startsWith("/") && filename.length() > 1 && (filename.lastIndexOf('/') <= 0 || vfsDirIndex(filename.substring(0, filename.lastIndexOf('/') + 1)) != -1)) {
-            String full = filename;
-            while (full.length() > 1 && full.endsWith("/")) { full = full.substring(0, full.length() - 1); }
-            int slash = full.lastIndexOf('/');
-            String dir = slash <= 0 ? "/" : full.substring(0, slash + 1);
-            String name = full.substring(slash + 1);
+        else if (target.startsWith("/") && target.length() > 1 && (target.lastIndexOf('/') <= 0 || vfsDirIndex(target.substring(0, target.lastIndexOf('/') + 1)) != -1)) {
+            int slash = target.lastIndexOf('/');
+            String dir = slash <= 0 ? "/" : target.substring(0, slash + 1);
+            String name = target.substring(slash + 1);
             if (name.equals("")) { return 2; }
 
             String subdir = dir + name + "/";
-            if (id != 0 && (subdir.startsWith("/bin/") || subdir.startsWith("/etc/") || subdir.startsWith("/lib/") || subdir.startsWith("/root/") || subdir.startsWith("/boot/"))) { return 13; }
-
             if (fs.containsKey(subdir)) {
                 clearVfsDirectory(subdir);
                 Vector mounts = new Vector();
@@ -859,38 +1099,40 @@ public class OpenTTY extends MIDlet implements CommandListener {
 
             int index = vfsDirIndex(dir);
             if (index == -1) { return 5; }
-            int result = deleteVfsFile(full);
+            int result = deleteVfsFile(target);
             return result;
         }
-        else if (filename.startsWith("/tmp/")) {
-            filename = filename.substring(5);
-            if (filename.equals("")) { }
-            else if (fs.containsKey("/tmp/" + filename + "/")) { return removeVirtualDir("/tmp/" + filename); }
-            else if (tmp.containsKey(filename)) { tmp.remove(filename); }
+        else if (target.startsWith("/tmp/")) {
+            String rel = target.substring(5);
+            if (rel.equals("")) { }
+            else if (fs.containsKey("/tmp/" + rel + "/")) { return removeVirtualDir("/tmp/" + rel); }
+            else if (tmp.containsKey(rel)) { tmp.remove(rel); }
             else { return 127; }
         }
-        else if (filename.startsWith("/")) { return 5; }
+        else if (target.startsWith("/")) { return 5; }
         
         return 0; 
     }
     // | Read
     public InputStream getInputStream(String filename, Hashtable scope) throws Exception {
-        if ((filename = redirect(solvepath(filename, scope))).startsWith("/home/")) {
-            // Direct children of /home are plain record stores (that is what
-            // `ls /home` lists); anything inside a /home folder lives in the
-            // paged VFS stores, because a record store name cannot hold '/'.
-            if (!isHomeRootEntry(filename)) {
-                byte[] page = readVfsFile(filename);
-                return page == null ? null : new ByteArrayInputStream(page);
+        if ((filename = redirect(solvepath(filename, scope))) == null) { return null; }
+        if (!canRead(filename, getCallerUid(scope))) { return null; }
+        if (filename.startsWith("/home/")) {
+            // The primary user's direct files are the legacy RMS record stores
+            // remapped under /home/<principal>/ (no copying, old versions stay
+            // compatible). Everything else lives in the paged VFS stores.
+            String rms = homeRmsName(filename);
+            if (rms != null) {
+                if (homeStoreIsDirectory(rms)) { return null; }
+                RecordStore rs = null;
+                try {
+                    rs = RecordStore.openRecordStore(rms, false);
+                    if (rs.getNumRecords() > 0) { return new ByteArrayInputStream(rs.getRecord(1)); }
+                } finally { if (rs != null) { rs.closeRecordStore(); } }
+                return null;
             }
-
-            RecordStore rs = null;
-            try {
-                rs = RecordStore.openRecordStore(filename.substring(6), false);
-                if (rs.getNumRecords() > 0) { return new ByteArrayInputStream(rs.getRecord(1)); }
-            } finally { if (rs != null) { rs.closeRecordStore(); } }
-
-            return null;
+            byte[] page = readVfsFile(filename);
+            return page == null ? null : new ByteArrayInputStream(page);
         } 
         else if (filename.startsWith("/mnt/")) { return ((FileConnection) Connector.open("file:///" + filename.substring(5), Connector.READ)).openInputStream(); } 
         else if (filename.startsWith("/tmp/")) { return tmp.containsKey(filename = filename.substring(5)) ? new ByteArrayInputStream((byte[]) tmp.get(filename)) : null; } 
@@ -1139,18 +1381,41 @@ public class OpenTTY extends MIDlet implements CommandListener {
         finally { try { if (rs != null) { rs.closeRecordStore(); } } catch (Exception e) { } }
         return directory;
     }
+    // | Direct children of the primary user's home are the legacy RMS record
+    // | stores; everything else under /home uses the paged VFS stores.
+    public String homeRmsName(String path) {
+        String home = primaryHome();
+        if (home == null || path == null || !path.startsWith(home)) { return null; }
+        String rel = path.substring(home.length());
+        while (rel.length() > 0 && rel.endsWith("/")) { rel = rel.substring(0, rel.length() - 1); }
+        return rel.length() == 0 || rel.indexOf('/') >= 0 ? null : rel;
+    }
     public boolean isHomeDirectory(String path) {
         if (path == null || !path.startsWith("/home/")) { return false; }
-        String dir = path;
-        while (dir.length() > 1 && dir.endsWith("/")) { dir = dir.substring(0, dir.length() - 1); }
+        String dir = normPermPath(path);
         if (dir.equals("/home") || dir.length() <= 6) { return false; }
         if (fs.containsKey(dir + "/")) { return true; }
-        return isHomeRootEntry(dir) && homeStoreIsDirectory(dir.substring(6));
+        String home = primaryHome();
+        if (home != null && dir.startsWith(home)) {
+            String rel = dir.substring(home.length());
+            if (rel.indexOf('/') < 0) { return homeStoreIsDirectory(rel); }
+        }
+        return false;
     }
-    // | (Empty record stores under /home are folders: mount them again at boot
-    // |  so `ls`/`cd` work after a restart. Nested folders come from /etc/vfs.conf.)
+    // | Mount one folder per user in /home/ from /etc/passwd, plus legacy
+    // | RMS folder markers. The primary user's home is always mounted.
     public void restoreHomeDirs() {
         if (!fs.containsKey("/home/")) { Vector home = new Vector(); home.addElement(".."); fs.put("/home/", home); }
+
+        for (Enumeration keys = passwdEntries.keys(); keys.hasMoreElements();) {
+            String name = (String) keys.nextElement();
+            String[] e = (String[]) passwdEntries.get(name);
+            if (e == null || e.length < 5) { continue; }
+            String home = normPermPath(e[4]);
+            if (home.startsWith("/") && home.length() > 1) { mountDirPath(home + "/"); }
+        }
+        String principal = primaryHome();
+        if (principal != null) { mountDirPath(principal); }
 
         String[] stores = null;
         try { stores = RecordStore.listRecordStores(); } catch (Exception e) { stores = null; }
@@ -1170,6 +1435,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
         String key = dir + "/";
 
         if (fs.containsKey(key)) { return 128; }
+        if (!canWrite(key, id)) { return 13; }
         if (dir.startsWith("/tmp/")) {
             String rel = dir.substring(5);
             if (rel.length() == 0) { return 2; }
@@ -1180,10 +1446,12 @@ public class OpenTTY extends MIDlet implements CommandListener {
         if (dir.startsWith("/home/")) {
             String rel = dir.substring(6);
             if (rel.length() == 0) { return 2; }
+            String home = primaryHome();
+            boolean inPrimary = home != null && dir.startsWith(home);
 
-            // Nested folders are paged like the /bin subs: only /home/<name>
-            // itself keeps a plain record store.
-            if (rel.indexOf('/') >= 0) {
+            // Nested folders (and everything inside other users' homes) are
+            // paged VFS directories; only legacy /home/<name> markers are RMS.
+            if (rel.indexOf('/') >= 0 || inPrimary) {
                 String parent = dir.substring(0, dir.lastIndexOf('/'));
                 if (!isHomeDirectory(parent)) { return 127; }
                 if (fs.containsKey(key)) { return 128; }
@@ -1191,6 +1459,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
                 return 0;
             }
 
+            if (id != 0) { return 13; }
             if (fs.containsKey(key) || homeEntryExists(rel)) { return 128; }
 
             // An empty record store marks the folder: files always keep record
@@ -1227,6 +1496,8 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public int removeVirtualDir(String dir) {
         if (dir == null || dir.length() == 0) { return 2; }
         while (dir.length() > 1 && dir.endsWith("/")) { dir = dir.substring(0, dir.length() - 1); }
+        String home = primaryHome();
+        if (home != null && dir.equals(normPermPath(home))) { return 13; }
         String key = dir + "/";
         if (!fs.containsKey(key)) { return 127; }
 
