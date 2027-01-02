@@ -20,7 +20,7 @@ public class OpenTTY extends MIDlet implements CommandListener {
     public Runtime runtime = Runtime.getRuntime();
     public Object shell = null;
     // |
-    public Hashtable fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable();
+    public Hashtable fs = new Hashtable(), sys = new Hashtable(), exited = new Hashtable(), tmp = new Hashtable(), cacheLua = new Hashtable(), graphics = new Hashtable(), servers = new Hashtable(), globals = new Hashtable(), userID = new Hashtable(), passwdEntries = new Hashtable();
     // |
     public String username = loadRMS("OpenRMS", 1), build = "2027-27.1-05x06", chroot = "";
     public static String passwd() { return loadRMS("OpenRMS", 2); }
@@ -247,7 +247,8 @@ public class OpenTTY extends MIDlet implements CommandListener {
     }
     public void Boot(String root, String init) {
         try {
-            restoreHomeDirs();
+            restoreHomeDirs(); loadPasswd();
+
             String[] parts = splitArgs(init != null ? init : "");
             String program = parts.length > 0 ? parts[0] : init;
             Hashtable args = new Hashtable(); args.put(new Double(0), program);
@@ -532,6 +533,17 @@ public class OpenTTY extends MIDlet implements CommandListener {
         return 0;
     }
 
+    public int getUserID(String user) {
+        if (user == null) { return -1; }
+        if (user.equals("root")) { return 0; }
+        Object id = userID.get(user);
+        if (id instanceof Integer) { return ((Integer) id).intValue(); }
+        if (id instanceof Double) { return ((Double) id).intValue(); }
+        String[] e = (String[]) passwdEntries.get(user);
+        if (e != null) { try { return Integer.parseInt(e[1]); } catch (Exception ex) { } }
+        if (username != null && user.equals(username)) { return 1000; }
+        return -1;
+    }
     public int getCallerUid(Hashtable scope) {
         try {
             if (scope != null && scope.containsKey("_UID")) { return Integer.parseInt(String.valueOf(scope.get("_UID"))); }
@@ -539,31 +551,82 @@ public class OpenTTY extends MIDlet implements CommandListener {
         } catch (Exception e) { }
         return 1000;
     }
-    public int getUserID(String user) {
-        if (user == null) { return -1; }
-        if (user.equals("root")) { return 0; }
-        if (username != null && user.equals(username)) { return 1000; }
-        Object id = userID.get(user);
-        if (id instanceof Integer) { return ((Integer) id).intValue(); }
-        if (id instanceof Double) { return ((Double) id).intValue(); }
-        return -1;
-    }
     public boolean isRootCaller(Hashtable scope) { return getCallerUid(scope) == 0; }
     public String getUser(int uid) {
         if (uid == 0) { return "root"; }
-        if (uid == 1000) { return username; }
-        for (Enumeration keys = userID.keys(); keys.hasMoreElements();) {
-            Object key = keys.nextElement();
-            if (!(key instanceof String)) { continue; }
-            String user = (String) key;
-            Object id = userID.get(user);
-            int value = -1;
-            if (id instanceof Integer) { value = ((Integer) id).intValue(); }
-            else if (id instanceof Double) { value = ((Double) id).intValue(); }
-            if (value == uid) { return user; }
+        for (Enumeration keys = passwdEntries.keys(); keys.hasMoreElements();) {
+            String name = (String) keys.nextElement();
+            String[] e = (String[]) passwdEntries.get(name);
+            if (e != null && e[1].equals(String.valueOf(uid))) { return name; }
         }
+        if (uid == 1000 && username != null) { return username; }
         return null;
     }
+
+    // | /etc/passwd rows: { hash, uid, gid, GECOS, home, shell }
+    // | Bootstrapped from OpenRMS (1 = primary user, 2 = root password hash).
+    // | The OpenRMS hash stays the root authority; the primary user gets a copy
+    // | in /etc/passwd and can change their own password later.
+    public String[] passwdEntry(String user) { return user == null ? null : (String[]) passwdEntries.get(user); }
+    public String userHash(String user) {
+        if (user == null) { return null; }
+        if (user.equals("root")) { return passwd(); }
+        String[] e = (String[]) passwdEntries.get(user);
+        return e == null ? null : e[0];
+    }
+    public boolean checkUserPass(String user, String query) {
+        String hash = userHash(user);
+        return query != null && hash != null && hash.length() > 0 && String.valueOf(query.hashCode()).equals(hash);
+    }
+    public void loadPasswd() {
+        passwdEntries = new Hashtable();
+        userID = new Hashtable();
+        byte[] raw = readVfsFile("/etc/passwd");
+        String content = raw == null ? "" : new String(raw);
+        String[] lines = split(content, '\n');
+        int max = 1000;
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.length() == 0 || line.startsWith("#")) { continue; }
+            String[] cols = split(line, ':');
+            if (cols.length < 7) { continue; }
+            try {
+                String name = cols[0].trim();
+                int uid = Integer.parseInt(cols[2].trim());
+                int gid = Integer.parseInt(cols[3].trim());
+                if (name.length() == 0 || name.equals("root") || uid < 0 || gid < 0) { continue; }
+                String[] entry = new String[] { cols[1].trim(), String.valueOf(uid), String.valueOf(gid), cols[4], cols[5], cols[6] };
+                passwdEntries.put(name, entry);
+                userID.put(name, new Integer(uid));
+                if (uid > max) { max = uid; }
+            } catch (Exception e) { }
+        }
+        lastID = max + 1;
+
+        boolean changed = false;
+        if (!passwdEntries.containsKey("root")) { changed = true; }
+        if (username != null && username.length() > 0 && !username.equals("root") && !passwdEntries.containsKey(username)) {
+            passwdEntries.put(username, new String[] { passwd(), "1000", "1000", "", "/home/" + username, "/bin/xterm" });
+            userID.put(username, new Integer(1000));
+            changed = true;
+        }
+        if (changed || raw == null) { savePasswd(); }
+    }
+    public void savePasswd() {
+        StringBuffer out = new StringBuffer();
+        out.append("root:").append(passwd()).append(":0:0::/root:/bin/xterm\n");
+        for (Enumeration keys = passwdEntries.keys(); keys.hasMoreElements();) {
+            String name = (String) keys.nextElement();
+            if (name.equals("root")) { continue; }
+            String[] e = (String[]) passwdEntries.get(name);
+            if (e == null) { continue; }
+            out.append(name).append(':').append(e[0]).append(':').append(e[1]).append(':').append(e[2])
+               .append(':').append(e[3]).append(':').append(e[4]).append(':').append(e[5]).append('\n');
+        }
+        byte[] data = out.toString().getBytes();
+        writeVfsFile("/etc/passwd", data);
+    }
+
     public static Hashtable scopeEnv(Hashtable scope) {
         Object env = scope == null ? null : scope.get("ENV");
         return env instanceof Hashtable ? (Hashtable) env : null;
