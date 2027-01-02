@@ -65,7 +65,6 @@ local function run_as_target()
     end
 
     if validate then
-        if target ~= "root" then os.su(username) end
         graphics.display(previous)
         os.exit(0)
     end
@@ -73,7 +72,6 @@ local function run_as_target()
     if edit_mode then
         local file = command_args[1]
         if not file then
-            if target ~= "root" then os.su(username) end
             graphics.display(previous)
             print("sudo: -e requires a file")
             os.exit(2)
@@ -88,14 +86,12 @@ local function run_as_target()
         graphics.addCommand(editor, save)
         graphics.handler(editor, {
             [back] = function ()
-                if target ~= "root" then os.su(username) end
                 graphics.display(previous)
                 os.exit(1)
             end,
             [save] = function ()
                 local content = graphics.GetText(editor)
                 local write_status = io.write(content, file)
-                if target ~= "root" then os.su(username) end
                 graphics.display(previous)
                 os.exit(write_status)
             end
@@ -113,7 +109,6 @@ local function run_as_target()
 
     graphics.display(previous)
     status = os.execute(cmd)
-    if target ~= "root" then os.su(username) end
     os.exit(status)
 end
 
