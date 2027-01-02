@@ -4,7 +4,6 @@
 -- while `mv SRC DIR/name` renames it to DIR/name. Directories are supported
 -- with -r.
 
-local posix = require("posix")
 local okcore, libcore = pcall(require, "libcore")
 
 os.setproc("name", "mv")
@@ -48,7 +47,7 @@ end
 
 local sources, dest = {}, items[#items]
 for j = 1, #items - 1 do sources[j] = items[j] end
-local dest_is_dir = posix.isdir(dest)
+local dest_is_dir = libcore.isdir(dest)
 
 local function copy_file(src, target)
     local status = io.copy(src, target)
@@ -60,7 +59,7 @@ local function copy_file(src, target)
 end
 
 local function remove_tree(path)
-    local entries = posix.entries(path)
+    local entries = libcore.entries(path)
     for _, entry in pairs(entries) do
         local child = path .. "/" .. entry
         if string.endswith(entry, "/") then
@@ -78,7 +77,7 @@ local function copy_tree(src, target)
         print("mv: " .. target .. ": " .. errmsg(status))
         return false
     end
-    local entries = posix.entries(src)
+    local entries = libcore.entries(src)
     for _, entry in pairs(entries) do
         local child = src .. "/" .. entry
         local next_target = target .. "/" .. entry
@@ -95,15 +94,15 @@ end
 
 for j = 1, #sources do
     local raw = sources[j]
-    local src = posix.norm(raw)
-    local target = dest_is_dir and posix.norm(dest .. "/" .. posix.basename(src)) or posix.norm(dest)
+    local src = libcore.norm(raw)
+    local target = dest_is_dir and libcore.norm(dest .. "/" .. libcore.basename(src)) or libcore.norm(dest)
     if #sources > 1 and not dest_is_dir then
         print("mv: target " .. dest .. " is not a directory")
         os.exit(1)
     end
     if src == target then
         -- Nothing to do.
-    elseif posix.isdir(src) then
+    elseif libcore.isdir(src) then
         if not recursive then
             print("mv: -r not specified; omitting directory " .. raw)
             os.exit(1)

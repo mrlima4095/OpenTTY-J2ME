@@ -1,6 +1,5 @@
 #!/bin/lua
 
-local posix = require("posix")
 local okcore, libcore = pcall(require, "libcore")
 
 os.setproc("name", "tee")
@@ -31,7 +30,7 @@ end
 
 local content = io.read() or ""
 for j = 1, #files do
-    local target = posix.norm(files[j])
+    local target = libcore.norm(files[j])
     local status = append and io.write(content, target, "a") or io.write(content, target)
     if status ~= 0 then
         local msg = okcore and libcore and libcore.errormsg(status) or ("error " .. tostring(status))

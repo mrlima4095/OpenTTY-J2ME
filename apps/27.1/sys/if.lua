@@ -4,7 +4,7 @@
 --   if test -f /etc/profile ; then . /etc/profile ; fi
 --   if [ -d /home/opentty ] then echo found ; else echo missing ; fi
 
-local posix = require("posix")
+local libcore = require("libcore")
 
 os.setproc("name", "if")
 
@@ -24,7 +24,7 @@ if #cond == 0 or #then_cmd == 0 then
     os.exit(2)
 end
 
-local cmd = posix.eval(posix.condition(cond)) and posix.command(then_cmd) or posix.command(else_cmd)
+local cmd = libcore.eval(libcore.condition(cond)) and libcore.command(then_cmd) or libcore.command(else_cmd)
 if cmd == "" then os.exit(0) end
 
 local status = os.execute(cmd)

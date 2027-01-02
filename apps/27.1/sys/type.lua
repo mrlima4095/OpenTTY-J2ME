@@ -1,6 +1,6 @@
 #!/bin/lua
 
-local posix = require("posix")
+local libcore = require("libcore")
 
 os.setproc("name", "type")
 
@@ -28,7 +28,7 @@ for i = 1, #arg do
     elseif builtins[name] then
         kind = "a shell builtin"
     else
-        local path = posix.find_program(name)
+        local path = libcore.find_program(name)
         if path then kind = path end
     end
     if kind then print(name .. " is " .. kind)

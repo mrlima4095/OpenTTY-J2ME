@@ -1,6 +1,6 @@
 #!/bin/lua
 
-local posix = require("posix")
+local libcore = require("libcore")
 
 os.setproc("name", "which")
 
@@ -11,7 +11,7 @@ end
 
 local status = 0
 for i = 1, #arg do
-    local path = posix.find_program(arg[i])
+    local path = libcore.find_program(arg[i])
     if path then print(path)
     else status = 1 end
 end

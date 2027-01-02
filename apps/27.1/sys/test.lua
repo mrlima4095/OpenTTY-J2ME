@@ -2,7 +2,7 @@
 
 -- Shared implementation for `test` and `[`.
 
-local posix = require("posix")
+local libcore = require("libcore")
 
 local bracket = arg[0] == "/bin/["
 os.setproc("name", bracket and "[" or "test")
@@ -14,4 +14,4 @@ if bracket then
     end
 end
 
-if posix.eval(arg) then os.exit(0) else os.exit(1) end
+if libcore.eval(arg) then os.exit(0) else os.exit(1) end

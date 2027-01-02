@@ -4,7 +4,7 @@
 --   while test -e /tmp/flag ; do echo waiting ; done
 -- Iterations are bounded so a stuck condition cannot freeze the device.
 
-local posix = require("posix")
+local libcore = require("libcore")
 
 os.setproc("name", "while")
 
@@ -30,16 +30,16 @@ while i <= #arg do
     end
 end
 
-local command = posix.command(body)
+local command = libcore.command(body)
 if #cond == 0 or command == "" then
     print("Usage: while [-n LIMIT] CONDITION ; do COMMAND [; done]")
     os.exit(2)
 end
 
-local expr = posix.condition(cond)
+local expr = libcore.condition(cond)
 local status = 0
 local count = 0
-while posix.eval(expr) do
+while libcore.eval(expr) do
     if count >= limit then
         print("while: iteration limit (" .. limit .. ") exceeded")
         os.exit(1)

@@ -1,6 +1,6 @@
 #!/bin/lua
 
-local posix = require("posix")
+local libcore = require("libcore")
 
 os.setproc("name", "basename")
 
@@ -10,7 +10,7 @@ if not path then
     os.exit(2)
 end
 
-local base = posix.basename(path)
+local base = libcore.basename(path)
 local suffix = arg[2]
 if suffix and string.len(suffix) > 0 and string.endswith(base, suffix) then
     base = string.sub(base, 1, string.len(base) - string.len(suffix))

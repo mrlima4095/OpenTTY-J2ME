@@ -1,6 +1,6 @@
 #!/bin/lua
 
-local posix = require("posix")
+local libcore = require("libcore")
 
 os.setproc("name", "dirname")
 
@@ -10,4 +10,4 @@ if not path then
     os.exit(2)
 end
 
-print(posix.dirname(path))
+print(libcore.dirname(path))

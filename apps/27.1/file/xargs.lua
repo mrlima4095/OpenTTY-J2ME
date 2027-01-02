@@ -3,7 +3,7 @@
 -- Build and run command lines from the current output buffer (or -f FILE).
 -- Batches keep each command short enough for J2ME command-line limits.
 
-local posix = require("posix")
+local libcore = require("libcore")
 
 os.setproc("name", "xargs")
 
@@ -35,7 +35,7 @@ end
 
 local content
 if source then
-    content = posix.file_content(source)
+    content = libcore.file_content(source)
     if not content then
         print("xargs: " .. source .. ": not found")
         os.exit(127)

@@ -3,7 +3,6 @@
 -- Smart `cp`: `cp -r SRC DIR` copies SRC into DIR using SRC's basename,
 -- while `cp SRC DIR/file` writes directly to DIR/file.
 
-local posix = require("posix")
 local okcore, libcore = pcall(require, "libcore")
 
 os.setproc("name", "cp")
@@ -54,7 +53,7 @@ else
     dest = items[#items]
 end
 
-local dest_is_dir = posix.isdir(dest)
+local dest_is_dir = libcore.isdir(dest)
 
 local function copy_file(src, target)
     local status = io.copy(src, target)
@@ -71,7 +70,7 @@ local function copy_dir(src, target)
         print("cp: " .. target .. ": " .. errmsg(status))
         return false
     end
-    local entries = posix.entries(src)
+    local entries = libcore.entries(src)
     for _, entry in pairs(entries) do
         local child = src .. "/" .. entry
         local next_target = target .. "/" .. entry
@@ -90,13 +89,13 @@ local function copy_dir(src, target)
 end
 
 for j = 1, #sources do
-    local src = posix.norm(sources[j])
-    local target = dest_is_dir and posix.norm(dest .. "/" .. posix.basename(src)) or posix.norm(dest)
+    local src = libcore.norm(sources[j])
+    local target = dest_is_dir and libcore.norm(dest .. "/" .. libcore.basename(src)) or libcore.norm(dest)
     if #sources > 1 and not dest_is_dir then
         print("cp: target " .. dest .. " is not a directory")
         os.exit(1)
     end
-    if posix.isdir(src) then
+    if libcore.isdir(src) then
         if not recursive then
             print("cp: -r not specified; omitting directory " .. sources[j])
             os.exit(1)
