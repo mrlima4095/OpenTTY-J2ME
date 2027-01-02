@@ -273,3 +273,4 @@
 [2026-27.1-05x03]	PATH-based command lookup in exec + fix cd into /proc/<pid>/fd (block cd into proc files)
 [2027-27.1-05x04]	New Year
 [2027-27.1-05x05]	Release 27.1 LTS
+[2027-27.1-05x06]	OpenTTY Suite Case
