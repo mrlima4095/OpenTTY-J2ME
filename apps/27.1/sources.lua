@@ -18,7 +18,7 @@ return {
         ["cfgtool"] = { remote = "file/cfgtool", here = "/bin/cfgtool", depends = { "libconf", "libstr" }, riscv = true, description = "INI-style key=value configuration editor (libconf)" },
         ["curl"] = { remote = "net/curl.lua", here = "/bin/curl", description = "Connect with a Server" },
         ["canvasdemo"] = { remote = "games/canvasdemo.lua", here = "/bin/canvasdemo", description = "Canvas API demo game" },
-        ["clock"] = { remote = "sys/clock.lua", here = "/bin/clock", description = "Analog and digital clock" },
+        ["clock"] = { remote = "sys/clock.lua", here = "/bin/clock", canvas = true, description = "Analog and digital clock" },
         ["cmatrix"] = { remote = "games/cmatrix.lua", here = "/bin/cmatrix", description = "The Matrix Effect" },
         ["case"] = { remote = "sys/case.lua", here = "/bin/case", depends = { "legacy" }, description = "Legacy conditional command execution (case METHOD (EXPR) CMD)" },
         ["cowsay"] = { remote = "games/cowsay", here = "/bin/cowsay", riscv = true, description = "ASCII cow with speech bubble" },
