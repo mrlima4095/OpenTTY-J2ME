@@ -3864,19 +3864,19 @@ public class Lua {
                                 Hashtable query = (Hashtable) kernelArg;
                                 String old = (String) query.get("old"), newpw = (String) query.get("new");
                                 Object targetObj = query.get("user");
-                                String target = targetObj == null ? null : toLuaString(targetObj);
+                                String targetUser = targetObj == null ? null : toLuaString(targetObj);
 
                                 if (old == null || newpw == null || old.equals("") || newpw.equals("")) { return new Double(2); }
                                 String hash = String.valueOf(newpw.hashCode());
                                 if (uid == 0) {
-                                    if (target == null || target.equals("root")) {
+                                    if (targetUser == null || targetUser.equals("root")) {
                                         // Root's password stays in OpenRMS record 2.
                                         return new Double(midlet.writeRMS("OpenRMS", hash.getBytes(), 2));
                                     }
-                                    return new Double(midlet.setUserPass(target, hash));
+                                    return new Double(midlet.setUserPass(targetUser, hash));
                                 }
                                 String self = midlet.getUser(uid);
-                                if (target != null && !target.equals(self)) { return new Double(13); }
+                                if (targetUser != null && !targetUser.equals(self)) { return new Double(13); }
                                 if (self != null && midlet.checkUserPass(self, old)) { return new Double(midlet.setUserPass(self, hash)); }
                                 return new Double(13);
                             }
