@@ -57,7 +57,7 @@ public class Lua {
     public static final int EXEC = 300, GETENV = 301, SETENV = 302, CLOCK = 303, SETLOC = 304, EXIT = 305, DATE = 306, GETPID = 307, SETPROC = 308, GETPROC = 309, GETCWD = 310, GETUID = 311, CHDIR = 312, REQUEST = 313, START = 314, STOP = 315, PREQ = 316, SU = 318, REMOVE = 319, SCOPE = 320, JOIN = 321, MKDIR = 322, TIME = 323;
     public static final int READ = 400, WRITE = 401, CLOSE = 402, OPEN = 403, POPEN = 404, DIRS = 405, SETOUT = 406, MOUNT = 407, GEN = 408, COPY = 409;
     public static final int HTTP_GET = 500, HTTP_POST = 501, CONNECT = 502, PEER = 503, DEVICE = 504, SERVER = 505, ACCEPT = 506, HTTP_RGET = 507, HTTP_RPOST = 508;
-    public static final int DISPLAY = 600, NEW = 601, RENDER = 602, APPEND = 603, ADDCMD = 604, HANDLER = 605, GETCURRENT = 606, TITLE = 607, TICKER = 608, VIBRATE = 609, SETLABEL = 610, SETTEXT = 611, GETLABEL = 612, GETTEXT = 613, CLEAR_SCREEN = 614, TASKMNGR = 615, CANVAS = 616, CANVAS_ASSIGN = 617, SETINDICATOR = 618, SETGAUGE = 619, GETGAUGE = 620;
+    public static final int DISPLAY = 600, NEW = 601, RENDER = 602, APPEND = 603, ADDCMD = 604, HANDLER = 605, GETCURRENT = 606, TITLE = 607, TICKER = 608, VIBRATE = 609, SETLABEL = 610, SETTEXT = 611, GETLABEL = 612, GETTEXT = 613, CLEAR_SCREEN = 614, TASKMNGR = 615, CANVAS = 616, CANVAS_ASSIGN = 617, SETINDICATOR = 618, SETGAUGE = 619, GETGAUGE = 620, SWITCH = 621;
     public static final int CLASS = 700, NAME = 701, DELETE = 702, UPTIME = 703, RUN = 704, THREAD = 705, SLEEP = 706, YIELD = 707, KERNEL = 1000;
     public static final int AUDIO_LOAD = 800, AUDIO_PLAY = 801, AUDIO_PAUSE = 802, AUDIO_VOLUME = 803, AUDIO_DURATION = 804, AUDIO_TIME = 805;
     public static final int PUSH_REGISTER = 900, PUSH_UNREGISTER = 901, PUSH_LIST = 902, PUSH_PENDING = 903, PUSH_SET_ALARM = 904;
@@ -140,8 +140,8 @@ public class Lua {
         funcs = new String[] { "register", "unregister", "list", "pending", "setAlarm" }; loaders = new int[] { PUSH_REGISTER, PUSH_UNREGISTER, PUSH_LIST, PUSH_PENDING, PUSH_SET_ALARM };
         for (int i = 0; i< funcs.length; i++) { push.put(funcs[i], new LuaFunction(loaders[i])); } globals.put("push", push);
 
-        funcs = new String[] { "display", "new", "render", "append", "addCommand", "handler", "getCurrent", "SetTitle", "SetTicker", "vibrate", "SetLabel", "SetText", "GetLabel", "GetText", "clear", "taskmngr", "SetIndicator", "SetGauge", "GetGauge", "title", "ticker" }; 
-        loaders = new int[] { DISPLAY, NEW, RENDER, APPEND, ADDCMD, HANDLER, GETCURRENT, TITLE, TICKER, VIBRATE, SETLABEL, SETTEXT, GETLABEL, GETTEXT, CLEAR_SCREEN, TASKMNGR, SETINDICATOR, SETGAUGE, GETGAUGE, TITLE, TICKER };
+        funcs = new String[] { "display", "switch", "new", "render", "append", "addCommand", "handler", "getCurrent", "SetTitle", "SetTicker", "vibrate", "SetLabel", "SetText", "GetLabel", "GetText", "clear", "taskmngr", "SetIndicator", "SetGauge", "GetGauge", "title", "ticker" }; 
+        loaders = new int[] { DISPLAY, SWITCH, NEW, RENDER, APPEND, ADDCMD, HANDLER, GETCURRENT, TITLE, TICKER, VIBRATE, SETLABEL, SETTEXT, GETLABEL, GETTEXT, CLEAR_SCREEN, TASKMNGR, SETINDICATOR, SETGAUGE, GETGAUGE, TITLE, TICKER };
         for (int i = 0; i < funcs.length; i++) { graphics.put(funcs[i], new LuaFunction(loaders[i])); } graphics.put("db", midlet.graphics); graphics.put("fire", List.SELECT_COMMAND); graphics.put("CONTINUOUS_IDLE", new Double(Gauge.CONTINUOUS_IDLE)); graphics.put("INCREMENTAL_IDLE", new Double(Gauge.INCREMENTAL_IDLE)); graphics.put("CONTINUOUS_RUNNING", new Double(Gauge.CONTINUOUS_RUNNING)); graphics.put("INCREMENTAL_UPDATING", new Double(Gauge.INCREMENTAL_UPDATING)); globals.put("graphics", graphics);
 
         // Package [graphics.canvas] - free-form drawing surface (see LuaCanvas).
@@ -3271,6 +3271,20 @@ public class Lua {
                         else { return gotbad(1, "display", "screen expected, got " + type(screen)); }
                         break;
                     }
+                case SWITCH:
+                    if (args.isEmpty()) { return gotbad(1, "switch", "uid expected, got no value"); }
+                    else {
+                        String pid = toLuaString(args.elementAt(0));
+                        Process proc = (Process) midlet.sys.get(pid);
+
+                        if (proc == null) { return 127; }
+                        else if (proc.screen != null) { return 69; }
+                        else if (proc.uid != id && id != 0) { return 13; }
+                        else {
+                            midlet.display.setCurrent(proc.screen);
+                            return 0;
+                        }
+                    }
                 case NEW:
                     if (args.size() < 2) { return gotbad(1, "graphics.new", "wrong number of arguments"); }
                     
@@ -3805,8 +3819,6 @@ public class Lua {
                                 String signalPid = (String) info.get("pid"), signal = toLuaString(info.get("signal"));
 
                                 if (signalPid == null) { return new Double(2); }
-                                // Shared with the task manager: owner/root only,
-                                // SIGKILL skips the sighandler, SIGTERM runs it.
                                 return new Double(midlet.sendSignal(signalPid, signal, uid));
                             }
                         }

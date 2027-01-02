@@ -18,6 +18,7 @@ End of support scheduled for July 2028
 [ Lua ]
 
 - Added support to change max characters in TextBox screens and change the content type, same as TextFields
+- Added function `graphics.switch(uid)` to change current screen to the specified process screen
 
 [ ELF ]
 
