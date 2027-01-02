@@ -3272,17 +3272,18 @@ public class Lua {
                         break;
                     }
                 case SWITCH:
-                    if (args.isEmpty()) { return gotbad(1, "switch", "uid expected, got no value"); }
+                    if (args.isEmpty()) { return gotbad(1, "switch", "pid expected, got no value"); }
                     else {
                         String pid = toLuaString(args.elementAt(0));
                         Process proc = (Process) midlet.sys.get(pid);
 
-                        if (proc == null) { return 127; }
-                        else if (proc.screen != null) { return 69; }
-                        else if (proc.uid != id && id != 0) { return 13; }
+                        if (proc == null) { return new Double(127); }
+                        else if (proc.screen == null) { return new Double(69); }
+                        else if (proc.uid != id && id != 0) { return new Double(13); }
                         else {
+                            kill = false;
                             midlet.display.setCurrent(proc.screen);
-                            return 0;
+                            return new Double(0);
                         }
                     }
                 case NEW:
